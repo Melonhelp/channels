@@ -1,0 +1,342 @@
+// Melonhelp Channels — gateway de canales de mensajería.
+// MySQL. Credenciales de providers cifradas (AES-256-GCM, shared/crypto.ts).
+// Ids: cortos con prefijo (conn_…, msg_…) — nunca CUIDs en URLs (shared/ids.ts).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ---- Enums -----------------------------------------------------------------
+
+enum ChannelKind {
+  WHATSAPP
+  INSTAGRAM
+  SLACK
+  EMAIL
+}
+
+/// Quién opera físicamente el canal. Un ChannelKind puede tener varios providers
+/// (WhatsApp: KAPSO = Cloud API oficial, EVOLUTION = Baileys self-hosted).
+enum ProviderKey {
+  KAPSO
+  EVOLUTION
+  INSTAGRAM
+  SLACK
+  RESEND
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  DISCONNECTED
+  ERROR
+}
+
+/// Producto que consume los eventos. TICKETS/AGENTS son los de la suite; CUSTOM
+/// habilita a terceros (Channels como plataforma para Instagram).
+enum SubscriberKind {
+  TICKETS
+  AGENTS
+  CUSTOM
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  DEAD
+}
+
+enum MessageDirection {
+  INBOUND
+  ECHO
+}
+
+enum OutboundStatus {
+  QUEUED
+  SENT
+  FAILED
+  WINDOW_EXPIRED
+}
+
+// ---- Suscriptores (productos) ---------------------------------------------
+
+/// Un producto/cliente de Channels. Se autentica en /v1 con su API key (solo se
+/// guarda el hash; el secreto en claro se muestra una vez). Recibe eventos en
+/// `webhookUrl` firmados con `webhookSecret` (HMAC-SHA256, header X-Channels-Signature).
+model Subscriber {
+  id            String         @id
+  kind          SubscriberKind
+  name          String
+  keyPrefix     String
+  keyHash       String         @unique
+  webhookUrl    String?
+  /// Cifrado. Se comparte con el suscriptor al crearlo/rotarlo.
+  webhookSecret String         @db.Text
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  tenantRefs    TenantRef[]
+  routes        Route[]
+  deliveries    Delivery[]
+  outbound      OutboundMessage[]
+  setupSessions SetupSession[]
+}
+
+// ---- Tenants ---------------------------------------------------------------
+
+/// Cliente final (empresa) dueño de conexiones. Channels tiene SU identidad de
+/// tenant; cada suscriptor lo referencia con su propio id (TenantRef).
+model Tenant {
+  id        String   @id
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  refs          TenantRef[]
+  connections   Connection[]
+  setupSessions SetupSession[]
+}
+
+/// Mapa suscriptor→tenant: el `externalRef` es el id del tenant EN EL PRODUCTO
+/// (publicId del tenant en Tickets, workspaceId en Agents). Los eventos entregados
+/// a ese suscriptor llevan `tenant.ref` = externalRef.
+model TenantRef {
+  id           String     @id
+  subscriberId String
+  subscriber   Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  tenantId     String
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  externalRef  String
+  createdAt    DateTime   @default(now())
+
+  @@unique([subscriberId, externalRef])
+  @@unique([subscriberId, tenantId])
+}
+
+// ---- Conexiones ------------------------------------------------------------
+
+/// Una línea de WhatsApp, una cuenta de Instagram, un workspace de Slack o una
+/// dirección de email conectada por un tenant. `externalId` es la CLAVE DE RUTEO
+/// del webhook entrante (phone_number_id / igUserId / slack team id / dirección).
+model Connection {
+  id             String           @id
+  tenantId       String
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  channel        ChannelKind
+  provider       ProviderKey
+  externalId     String
+  displayName    String?
+  status         ConnectionStatus @default(PENDING)
+  /// JSON cifrado con tokens/secretos del provider (access token IG, bot token Slack, token de instancia Evolution).
+  credentials    String?          @db.Text
+  tokenExpiresAt DateTime?
+  /// Config del tenant sobre la conexión (no secretos).
+  settings       Json?
+  /// Datos del provider no secretos (wabaId, kapsoCustomerId, username, teamName, botUserId, phone…).
+  meta           Json?
+  lastInboundAt  DateTime?
+  lastError      String?          @db.Text
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  routes   Route[]
+  contacts Contact[]
+  inbound  InboundMessage[]
+  outbound OutboundMessage[]
+  media    MediaRef[]
+
+  @@unique([provider, externalId])
+  @@index([tenantId])
+  @@index([channel, status])
+}
+
+/// Ruteo conexión → suscriptor. Una conexión puede alimentar a varios
+/// suscriptores (Tickets y Agents a la vez = dos filas).
+model Route {
+  id           String     @id
+  connectionId String
+  connection   Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  subscriberId String
+  subscriber   Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  active       Boolean    @default(true)
+  /// Override de la URL de webhook del suscriptor para esta conexión (opcional).
+  webhookUrl   String?
+  /// { debounceSeconds?: number } — agrupa ráfagas antes de entregar.
+  config       Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  deliveries Delivery[]
+
+  @@unique([connectionId, subscriberId])
+  @@index([subscriberId])
+}
+
+/// Contraparte (cliente final) de una conexión: teléfono, IGSID, user de Slack o
+/// email. Guarda la ventana de 24h (lastInboundAt) y el perfil cacheado.
+model Contact {
+  id              String     @id
+  connectionId    String
+  connection      Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  peerId          String
+  name            String?
+  handle          String?
+  profile         Json?
+  lastInboundAt   DateTime?
+  lastOutboundAt  DateTime?
+  /// Instagram: HUMAN_AGENT extiende la ventana a 7 días (solo humanos reales).
+  humanAgentUntil DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  inbound  InboundMessage[]
+  outbound OutboundMessage[]
+
+  @@unique([connectionId, peerId])
+}
+
+// ---- Mensajes --------------------------------------------------------------
+
+/// Mensaje entrante normalizado (o echo: escrito por el equipo desde la app
+/// nativa). Idempotente por (connectionId, providerMessageId).
+model InboundMessage {
+  id                String           @id
+  connectionId      String
+  connection        Connection       @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  contactId         String?
+  contact           Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  direction         MessageDirection @default(INBOUND)
+  providerMessageId String
+  peerId            String
+  text              String           @db.Text
+  /// [{ id, kind, mime, filename, size, url }]
+  media             Json?
+  /// Email/Slack: { id, subject, inReplyTo, references, cc } / { channelId, threadTs }
+  thread            Json?
+  /// Payload crudo del provider (recortado) para diagnóstico y replay.
+  raw               Json?
+  receivedAt        DateTime
+  createdAt         DateTime         @default(now())
+
+  deliveries Delivery[]
+
+  @@unique([connectionId, providerMessageId])
+  @@index([connectionId, receivedAt])
+  @@index([contactId])
+}
+
+/// Outbox: una entrega de un evento a un suscriptor. Reintentos exponenciales,
+/// DEAD tras DELIVERY_MAX_ATTEMPTS. `payload` es el body exacto enviado (replay exacto).
+model Delivery {
+  id             String          @id
+  messageId      String?
+  message        InboundMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  subscriberId   String
+  subscriber     Subscriber      @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  routeId        String?
+  route          Route?          @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  eventType      String
+  payload        Json
+  status         DeliveryStatus  @default(PENDING)
+  attempts       Int             @default(0)
+  nextRetryAt    DateTime?
+  lastError      String?         @db.Text
+  responseStatus Int?
+  deliveredAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([status, nextRetryAt])
+  @@index([subscriberId, createdAt])
+  @@index([messageId])
+}
+
+/// Envío saliente pedido por un suscriptor (POST /v1/messages) o por la consola.
+model OutboundMessage {
+  id                String         @id
+  connectionId      String
+  connection        Connection     @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  subscriberId      String?
+  subscriber        Subscriber?    @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  contactId         String?
+  contact           Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  peerId            String
+  /// text | media | template | action
+  kind              String
+  payload           Json
+  status            OutboundStatus @default(QUEUED)
+  providerMessageId String?
+  error             String?        @db.Text
+  sentAt            DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([connectionId, createdAt])
+  @@index([providerMessageId])
+  @@index([subscriberId, createdAt])
+}
+
+/// Adjunto entrante: no se copia, se referencia. GET /v1/media/:id lo baja del
+/// provider al momento (Kapso media id / URL de Meta / URL temporal de Resend).
+model MediaRef {
+  id           String     @id
+  connectionId String
+  connection   Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  messageId    String?
+  kind         String
+  mime         String?
+  filename     String?
+  size         Int?
+  /// { provider, id?, url?, headers? }
+  ref          Json
+  createdAt    DateTime   @default(now())
+
+  @@index([messageId])
+}
+
+// ---- Onboarding -----------------------------------------------------------
+
+/// Sesión de conexión iniciada por un suscriptor (setup link). El token ES el id
+/// y viaja por el navegador del cliente: /connect/:channel/:id.
+model SetupSession {
+  id           String       @id
+  tenantId     String
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriberId String
+  subscriber   Subscriber   @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  channel      ChannelKind
+  provider     ProviderKey?
+  /// A dónde vuelve el cliente al terminar (con ?status=connected|failed&connectionId=…).
+  returnUrl    String?
+  /// Estado intermedio del provider (customerId de Kapso, connectionId pendiente…).
+  state        Json?
+  connectionId String?
+  /// pending | completed | failed
+  status       String       @default("pending")
+  expiresAt    DateTime
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([tenantId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actor     String
+  action    String
+  target    String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

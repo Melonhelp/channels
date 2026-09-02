@@ -1,0 +1,96 @@
+import { z } from 'zod';
+
+const bool = z
+  .string()
+  .optional()
+  .transform((v) => v === '1' || v === 'true');
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().default(4200),
+  PUBLIC_URL: z.string().url().default('http://localhost:4200'),
+  APP_URL: z.string().url().default('http://localhost:3200'),
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  // bullmq (prod, Redis ≥ 5) | memory (dev/tests sin Redis; los jobs viven en el proceso)
+  QUEUE_DRIVER: z.enum(['bullmq', 'memory']).default('bullmq'),
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'TOKEN_ENCRYPTION_KEY debe ser 32 bytes en hex (64 chars)')
+    .optional(),
+  WORKER_INLINE: bool,
+
+  // SSO (consola)
+  SSO_JWKS_URL: z.string().url().default('http://localhost:8005/.well-known/jwks.json'),
+  JWT_ISSUER: z.string().default('https://accounts.melonhelp.com'),
+  JWT_AUDIENCE: z.string().default('melonhelp-suite'),
+  SESSION_COOKIE: z.string().default('mh_session'),
+  DEV_AUTH: bool,
+  PLATFORM_ADMIN_EMAILS: z.string().default(''),
+
+  // Providers
+  KAPSO_API_URL: z.string().url().default('https://api.kapso.ai'),
+  KAPSO_API_KEY: z.string().optional(),
+  KAPSO_WEBHOOK_SECRET: z.string().optional(),
+
+  EVOLUTION_API_URL: z.string().url().optional(),
+  EVOLUTION_API_KEY: z.string().optional(),
+  EVOLUTION_WEBHOOK_TOKEN: z.string().optional(),
+
+  INSTAGRAM_APP_ID: z.string().optional(),
+  INSTAGRAM_APP_SECRET: z.string().optional(),
+  INSTAGRAM_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  INSTAGRAM_REDIRECT_URI: z.string().url().optional(),
+
+  SLACK_CLIENT_ID: z.string().optional(),
+  SLACK_CLIENT_SECRET: z.string().optional(),
+  SLACK_SIGNING_SECRET: z.string().optional(),
+
+  EMAIL_INBOUND_DOMAIN: z.string().default('inbox.melonhelp.com'),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_WEBHOOK_SECRET: z.string().optional(),
+  EMAIL_FROM_NAME: z.string().default('Melonhelp'),
+
+  FAKE_PROVIDERS: bool,
+  DELIVERY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
+});
+
+export type Env = z.infer<typeof EnvSchema> & {
+  isProd: boolean;
+  devAuth: boolean;
+  platformAdminEmails: string[];
+};
+
+let cached: Env | undefined;
+
+/** Env validado y cacheado. Falla temprano (al primer uso) si falta algo crítico. */
+export function loadEnv(): Env {
+  if (cached) return cached;
+  // Variables vacías (`FOO=`) cuentan como no seteadas: un .env copiado del
+  // example no debe fallar por URLs opcionales en blanco.
+  const raw = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v !== ''));
+  const parsed = EnvSchema.safeParse(raw);
+  if (!parsed.success) {
+    // eslint-disable-next-line no-console
+    console.error('[channels] Invalid environment variables:', parsed.error.flatten().fieldErrors);
+    throw new Error('Invalid environment variables');
+  }
+  const e = parsed.data;
+  cached = {
+    ...e,
+    PUBLIC_URL: e.PUBLIC_URL.replace(/\/+$/, ''),
+    APP_URL: e.APP_URL.replace(/\/+$/, ''),
+    isProd: e.NODE_ENV === 'production',
+    // DEV_AUTH nunca en producción, pase lo que pase en el .env.
+    devAuth: e.NODE_ENV !== 'production' && e.DEV_AUTH,
+    platformAdminEmails: e.PLATFORM_ADMIN_EMAILS.split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  };
+  return cached;
+}
+
+/** Solo para tests: fuerza a releer process.env. */
+export function resetEnvCache(): void {
+  cached = undefined;
+}
