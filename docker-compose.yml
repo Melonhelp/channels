@@ -1,0 +1,189 @@
+name: melon-channels
+
+# Full local stack for Melonhelp Channels (webhook gateway + outbox shared by
+# Tickets/Agents). Prod-like containers, tuned for local testing: DEV_AUTH lets
+# the console (app) talk to the api without a real SSO login, and
+# FAKE_PROVIDERS=1 lets you exercise onboarding/send flows with no Kapso/Meta/
+# Slack/Resend accounts at all.
+#
+#   docker compose up --build -d
+#   docker compose exec api npm run db:seed   # once: prints CHANNELS_API_KEY
+#                                              # for TICKETS and AGENTS
+#   open http://localhost:3200                # console
+#   curl http://localhost:4200/health          # api
+#
+# Set FAKE_PROVIDERS=1 in .env to try connect/send flows without real
+# WhatsApp/Instagram/Slack/Email accounts.
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: melon_channels
+      MYSQL_USER: melon
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-melonpass}
+    volumes:
+      - channels-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-rootpass}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [melon]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction (NO allkeys-lru): BullMQ REQUIERE que Redis no desaloje keys —
+    # con LRU, bajo presión de memoria se evictan datos de jobs y se pierden/
+    # corrompen (warning "Eviction policy is allkeys-lru. It should be
+    # noeviction"). Si el cache crece mucho, conviene un Redis aparte para
+    # cache (LRU) y éste solo para colas.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - channels-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [melon]
+
+  api:
+    build: ./apps/gateway
+    restart: unless-stopped
+    environment:
+      PORT: 4200
+      # Local testing: development + DEV_AUTH so the console connects without
+      # SSO. Production: NODE_ENV=production (DEV_AUTH force-disabled) + real
+      # SSO — see docker-compose.prod.yml.
+      NODE_ENV: development
+      DEV_AUTH: "1"
+      RUN_MIGRATIONS: "1"
+      SEED_ON_START: ${SEED_ON_START:-0}
+      WORKER_INLINE: "0"
+      DATABASE_URL: mysql://melon:${MYSQL_PASSWORD:-melonpass}@mysql:3306/melon_channels
+      REDIS_URL: redis://redis:6379
+      QUEUE_DRIVER: bullmq
+      # Base pública de este api (la que llaman Meta/Kapso/Slack/Resend).
+      # Prod: https://channels.example.com/api (detrás de tu proxy).
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4200}
+      # Base pública de la consola (Next.js) — usada en links de onboarding.
+      APP_URL: ${APP_URL:-http://localhost:3200}
+      # AES-256-GCM para credenciales persistidas (32 bytes hex): openssl rand -hex 32
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      # Superadmins de plataforma (/admin): emails separados por coma.
+      PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+      SSO_JWKS_URL: ${SSO_JWKS_URL:-http://sso:8005/.well-known/jwks.json}
+      # ── Providers: cada uno es opcional — sin su config, el módulo no se monta ──
+      # WhatsApp Cloud API vía Kapso (Tech Provider)
+      KAPSO_API_URL: ${KAPSO_API_URL:-https://api.kapso.ai}
+      KAPSO_API_KEY: ${KAPSO_API_KEY:-}
+      KAPSO_WEBHOOK_SECRET: ${KAPSO_WEBHOOK_SECRET:-}
+      # WhatsApp Baileys vía Evolution API (legacy / self-hosted)
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_WEBHOOK_TOKEN: ${EVOLUTION_WEBHOOK_TOKEN:-}
+      # Instagram (Instagram API with Instagram Login)
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      INSTAGRAM_WEBHOOK_VERIFY_TOKEN: ${INSTAGRAM_WEBHOOK_VERIFY_TOKEN:-}
+      INSTAGRAM_REDIRECT_URI: ${INSTAGRAM_REDIRECT_URI:-}
+      # Slack (app propia de Channels)
+      SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
+      SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+      # Email (Resend inbound + outbound)
+      EMAIL_INBOUND_DOMAIN: ${EMAIL_INBOUND_DOMAIN:-inbox.example.com}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Melonhelp}
+      # Dev/test: providers falsos (no llama a Kapso/Meta/Slack/Resend).
+      FAKE_PROVIDERS: ${FAKE_PROVIDERS:-0}
+      # Reintentos de entrega a suscriptores (backoff exponencial).
+      DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-8}
+      # Días que se conservan payloads, `raw` y salientes.
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports: ["127.0.0.1:${API_PORT:-4200}:4200"]
+    networks: [melon]
+
+  worker:
+    build: ./apps/gateway
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      PORT: 4200
+      NODE_ENV: development
+      DEV_AUTH: "1"
+      # El worker no migra — el servicio `api` ya lo hizo (RUN_MIGRATIONS
+      # arriba). Arrancar los dos a la vez es seguro igual: `prisma migrate
+      # deploy`/`db push` son idempotentes.
+      SEED_ON_START: "0"
+      WORKER_INLINE: "0"
+      DATABASE_URL: mysql://melon:${MYSQL_PASSWORD:-melonpass}@mysql:3306/melon_channels
+      REDIS_URL: redis://redis:6379
+      QUEUE_DRIVER: bullmq
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4200}
+      APP_URL: ${APP_URL:-http://localhost:3200}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+      SSO_JWKS_URL: ${SSO_JWKS_URL:-http://sso:8005/.well-known/jwks.json}
+      KAPSO_API_URL: ${KAPSO_API_URL:-https://api.kapso.ai}
+      KAPSO_API_KEY: ${KAPSO_API_KEY:-}
+      KAPSO_WEBHOOK_SECRET: ${KAPSO_WEBHOOK_SECRET:-}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_WEBHOOK_TOKEN: ${EVOLUTION_WEBHOOK_TOKEN:-}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      INSTAGRAM_WEBHOOK_VERIFY_TOKEN: ${INSTAGRAM_WEBHOOK_VERIFY_TOKEN:-}
+      INSTAGRAM_REDIRECT_URI: ${INSTAGRAM_REDIRECT_URI:-}
+      SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
+      SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
+      EMAIL_INBOUND_DOMAIN: ${EMAIL_INBOUND_DOMAIN:-inbox.example.com}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Melonhelp}
+      FAKE_PROVIDERS: ${FAKE_PROVIDERS:-0}
+      DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-8}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [melon]
+
+  app:
+    build: ./apps/console
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:4200
+      # AUTH_MODE=sso turns on the real suite login (middleware verifies the
+      # mh_session JWT via the sso JWKS and redirects to accounts /login).
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      NEXT_PUBLIC_ACCOUNTS_URL: ${ACCOUNTS_PUBLIC_URL:-http://localhost:8005}
+      # Public origin of the app (prod: https://channels.example.com) — used
+      # to build correct return_to / setup-link URLs behind the proxy.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+      SSO_JWKS_URL: ${SSO_JWKS_URL:-http://sso:8005/.well-known/jwks.json}
+    depends_on: [api]
+    ports: ["127.0.0.1:${APP_PORT:-3200}:3000"]
+    networks: [melon]
+
+volumes:
+  channels-mysql:
+  channels-redis:
+
+networks:
+  melon:
+    driver: bridge
