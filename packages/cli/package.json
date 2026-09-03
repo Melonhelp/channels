@@ -1,0 +1,50 @@
+{
+  "name": "@melonhelp/channels-cli",
+  "version": "0.1.0",
+  "description": "Command line interface for Melonhelp Channels — the open-source messaging gateway (WhatsApp, Instagram, Slack, Email).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": [
+    "melonhelp",
+    "channels",
+    "cli",
+    "whatsapp",
+    "instagram",
+    "slack",
+    "webhooks"
+  ],
+  "homepage": "https://github.com/melonhelp/channels#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/melonhelp/channels.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "channels": "./dist/index.js",
+    "mh-channels": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.10.1",
+    "commander": "^13.1.0",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.6",
+    "tsup": "^8.4.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}
