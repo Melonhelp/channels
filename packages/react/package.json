@@ -1,0 +1,54 @@
+{
+  "name": "@melonhelp/channels-react",
+  "version": "0.1.0",
+  "description": "React components and hooks for Melonhelp Channels — hosted connect flows for WhatsApp, Instagram, Slack and email.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/melonhelp/channels/tree/main/packages/react#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/melonhelp/channels.git",
+    "directory": "packages/react"
+  },
+  "bugs": "https://github.com/melonhelp/channels/issues",
+  "keywords": ["melonhelp", "channels", "react", "whatsapp", "instagram", "slack", "webhooks"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md"],
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.1.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "jsdom": "^25.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "rimraf": "^6.0.1",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.9"
+  },
+  "engines": { "node": ">=20" }
+}
