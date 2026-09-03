@@ -1,0 +1,8 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+httpx>=0.28
+
+# Official Python SDK — publishes `verify_webhook` and a typed API client.
+# Until it is on PyPI, main.py falls back to a stdlib implementation of the
+# exact same Standard Webhooks check.
+# melonhelp-channels>=0.1

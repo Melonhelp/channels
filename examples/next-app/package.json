@@ -1,0 +1,28 @@
+{
+  "name": "@melonhelp/example-next-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Next.js App Router example: hosted connect flow + signed webhook with auto-reply.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@melonhelp/channels-react": "workspace:*",
+    "@melonhelp/channels-sdk": "workspace:*",
+    "@melonhelp/channels-webhooks": "workspace:*",
+    "next": "^15.1.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "typescript": "^5.7.3"
+  }
+}

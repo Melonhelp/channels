@@ -1,0 +1,24 @@
+{
+  "name": "@melonhelp/example-express-webhook",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Express webhook receiver: verify the signature, auto-reply, handle window_expired.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types --watch src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@melonhelp/channels-sdk": "workspace:*",
+    "@melonhelp/channels-webhooks": "workspace:*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.7",
+    "typescript": "^5.7.3"
+  },
+  "engines": { "node": ">=22.6" }
+}
