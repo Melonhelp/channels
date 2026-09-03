@@ -17,7 +17,13 @@ import type {
   Connection,
   ConnectionDetail,
   Delivery,
+  ProjectCustomer,
+  ProjectDetail,
+  ProjectMember,
+  ProjectSummary,
+  ProjectUsage,
   Provider,
+  SetupLink,
   Subscriber,
   Tenant,
 } from "./types";
@@ -88,6 +94,25 @@ export async function apiMutate<T>(
   }
 }
 
+/**
+ * Igual que `apiMutate`, pero probando varias rutas: el gateway está migrando
+ * de `/admin/subscribers/:id/*` (superadmin) a `/admin/projects/:id/*`
+ * (scopeado por membresía). Se usa la primera que no conteste 404/405, así la
+ * consola funciona con las dos superficies.
+ */
+export async function apiMutateFirst<T>(
+  paths: string[],
+  init: { method: "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown },
+): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
+  let last: { ok: boolean; status: number; data: T | null; error?: string } | null = null;
+  for (const path of paths) {
+    const res = await apiMutate<T>(path, init);
+    if (res.ok || (res.status !== 404 && res.status !== 405 && res.status !== 0)) return res;
+    last = res;
+  }
+  return last ?? { ok: false, status: 0, data: null, error: "network error" };
+}
+
 function qs(params: Record<string, string | number | undefined | null>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -144,4 +169,111 @@ export const api = {
     get<{ entries: AuditEntry[] }>(`/admin/audit${qs({ limit })}`).then(
       (r) => r?.entries ?? null,
     ),
+
+  // ---- Proyectos ----------------------------------------------------------
+  //
+  // Cada getter prueba la ruta scopeada por proyecto (`/admin/projects/:id/*`,
+  // la que ve un miembro no-superadmin) y cae a la superficie superadmin si la
+  // api todavía no la expone. Todo devuelve `null` ante cualquier falla.
+
+  /** Proyectos del usuario (todos, si es superadmin). */
+  projects: async (): Promise<ProjectSummary[] | null> => {
+    const scoped = await get<{ projects: ProjectSummary[] }>("/admin/projects");
+    if (scoped?.projects) return scoped.projects;
+    const subs = await get<{ subscribers: Subscriber[] }>("/admin/subscribers");
+    if (!subs?.subscribers) return null;
+    return subs.subscribers.map(subscriberToProject);
+  },
+
+  project: async (id: string): Promise<ProjectDetail | null> => {
+    const scoped = await get<{ project: ProjectDetail }>(`/admin/projects/${id}`);
+    if (scoped?.project) return scoped.project;
+    const sub = await get<{ subscriber: Subscriber }>(`/admin/subscribers/${id}`);
+    if (sub?.subscriber) return subscriberToProject(sub.subscriber);
+    // Última red: la lista (la api vieja no tiene detalle por id).
+    const list = await get<{ subscribers: Subscriber[] }>("/admin/subscribers");
+    const found = list?.subscribers?.find((s) => s.id === id);
+    return found ? subscriberToProject(found) : null;
+  },
+
+  /** Uso del período corriente. */
+  projectUsage: async (
+    id: string,
+  ): Promise<{ usage: ProjectUsage } | null> =>
+    (await get<{ usage: ProjectUsage }>(
+      `/admin/projects/${id}/usage`,
+    )) ??
+    (await get<{ usage: ProjectUsage }>(
+      `/admin/subscribers/${id}/usage`,
+    )),
+
+  projectConnections: async (id: string): Promise<Connection[] | null> =>
+    (
+      await get<{ connections: Connection[] }>(`/admin/projects/${id}/connections`)
+    )?.connections ??
+    (await get<{ connections: Connection[] }>(`/admin/connections${qs({ subscriberId: id })}`))
+      ?.connections ??
+    null,
+
+  projectCustomers: async (id: string): Promise<ProjectCustomer[] | null> => {
+    const scoped = await get<{ customers: ProjectCustomer[] }>(
+      `/admin/projects/${id}/customers`,
+    );
+    if (scoped?.customers) return scoped.customers;
+    const tenants = await get<{ tenants: Tenant[] }>(`/admin/tenants${qs({ subscriberId: id })}`);
+    if (!tenants?.tenants) return null;
+    return tenants.tenants
+      .filter((t) => (t.refs ?? []).some((r) => r.subscriberId === id) || !t.refs?.length)
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        slug: t.slug,
+        externalRef: t.refs?.find((r) => r.subscriberId === id)?.externalRef ?? null,
+        createdAt: t.createdAt,
+        counts: { connections: t.counts?.connections ?? 0 },
+      }));
+  },
+
+  projectSetupLinks: async (id: string): Promise<SetupLink[] | null> =>
+    (await get<{ setupLinks: SetupLink[] }>(`/admin/projects/${id}/setup-links`))?.setupLinks ??
+    (await get<{ setupLinks: SetupLink[] }>(`/admin/setup-links${qs({ subscriberId: id })}`))
+      ?.setupLinks ??
+    null,
+
+  projectDeliveries: async (
+    id: string,
+    filters: { status?: string; limit?: number; cursor?: string } = {},
+  ): Promise<{ deliveries: Delivery[]; nextCursor?: string | null } | null> =>
+    (await get<{ deliveries: Delivery[]; nextCursor?: string | null }>(
+      `/admin/projects/${id}/deliveries${qs(filters)}`,
+    )) ??
+    (await get<{ deliveries: Delivery[]; nextCursor?: string | null }>(
+      `/admin/deliveries${qs({ ...filters, subscriberId: id })}`,
+    )),
+
+  projectMembers: async (id: string): Promise<ProjectMember[] | null> =>
+    (await get<{ members: ProjectMember[] }>(`/admin/projects/${id}/members`))?.members ??
+    (await get<{ members: ProjectMember[] }>(`/admin/subscribers/${id}/members`))?.members ??
+    null,
 };
+
+/** Adapta un `Subscriber` de la api superadmin al shape de proyecto. */
+export function subscriberToProject(s: Subscriber): ProjectDetail {
+  return {
+    id: s.id,
+    name: s.name,
+    slug: s.slug ?? null,
+    kind: s.kind,
+    ...(s.usage ? { usage: s.usage } : {}),
+    active: s.active,
+    keyPrefix: s.keyPrefix,
+    webhookUrl: s.webhookUrl,
+    webhookPausedAt: s.webhookPausedAt ?? null,
+    createdAt: s.createdAt,
+    counts: {
+      routes: s.counts?.routes ?? 0,
+      deliveriesPending: s.counts?.deliveriesPending ?? 0,
+      deliveriesDead: s.counts?.deliveriesDead ?? 0,
+    },
+  };
+}

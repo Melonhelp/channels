@@ -1,8 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, Loader2, Pencil, Plus, RotateCw, Webhook, Zap } from "lucide-react";
+import {
+  ArrowRight,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  RotateCw,
+  Webhook,
+  Zap,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,6 +37,7 @@ import {
   testWebhookAction,
   updateSubscriberAction,
 } from "./actions";
+import { UsageStat } from "@/components/projects/project-badges";
 import { useLocale } from "@/components/i18n";
 import { t } from "@/lib/i18n";
 import { dateTime } from "@/lib/format";
@@ -236,10 +247,11 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
 
       <Card className="p-0">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[940px] border-collapse text-sm">
+          <table className="w-full min-w-[1200px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-2.5 font-medium">{t(locale, "Suscriptor", "Subscriber")}</th>
+                <th className="px-4 py-2.5 font-medium">{t(locale, "Uso del mes", "Usage")}</th>
                 <th className="px-4 py-2.5 font-medium">API key</th>
                 <th className="px-4 py-2.5 font-medium">Webhook</th>
                 <th className="px-4 py-2.5 font-medium">{t(locale, "Rutas", "Routes")}</th>
@@ -262,6 +274,13 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
                     <span className="text-xs text-muted-foreground" suppressHydrationWarning>
                       {dateTime(s.createdAt)}
                     </span>
+                  </td>
+                  <td className="w-[190px] px-4 py-3">
+                    <UsageStat
+                      label={t(locale, "Mensajes", "Messages")}
+                      value={s.usage?.messages ?? 0}
+                      locale={locale}
+                    />
                   </td>
                   <td className="px-4 py-3">
                     <code className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-fg-3">
@@ -293,6 +312,13 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap justify-end gap-1.5">
+                      <Link
+                        href={`/projects/${s.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-melon-active hover:underline"
+                      >
+                        {t(locale, "Abrir proyecto", "Open project")}
+                        <ArrowRight className="size-3.5" />
+                      </Link>
                       <Button
                         variant="outline"
                         size="sm"
@@ -341,7 +367,7 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
               ))}
               {subscribers.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t(locale, "No hay suscriptores todavía.", "No subscribers yet.")}
                   </td>
                 </tr>

@@ -45,3 +45,8 @@ export function prettyJson(value: unknown): string {
     return String(value);
   }
 }
+
+/** Número con separador de miles según el idioma. */
+export function formatNumber(value: number, locale: Locale): string {
+  return value.toLocaleString(locale === "es" ? "es-AR" : "en-US");
+}

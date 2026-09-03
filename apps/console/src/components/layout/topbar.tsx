@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LogoutItem } from "@/components/layout/logout-item";
 import { getSession, accountsUrl, appUrl } from "@/lib/session";
+import { api } from "@/lib/api";
 import { getLocale } from "@/lib/i18n-server";
 import { t } from "@/lib/i18n";
 
@@ -27,7 +28,11 @@ export async function Topbar({
   /** Botones/controles a la derecha del título (server o client components). */
   actions?: React.ReactNode;
 }) {
-  const [session, locale] = await Promise.all([getSession(), getLocale()]);
+  const [session, locale, access] = await Promise.all([
+    getSession(),
+    getLocale(),
+    api.access(),
+  ]);
   const label = session ? initials(session.name) : null;
   // Logout → accounts limpia la cookie y vuelve al login de accounts, con un
   // return_to anidado de vuelta acá.
@@ -40,7 +45,10 @@ export async function Topbar({
   return (
     <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-border bg-card/80 px-4 backdrop-blur sm:px-6">
       <div className="flex min-w-0 items-center gap-3">
-        <MobileNav />
+        <MobileNav
+          isPlatformAdmin={access?.isPlatformAdmin ?? false}
+          projects={access?.projects ?? []}
+        />
         <div className="min-w-0">
           <h1 className="truncate font-display text-lg font-semibold text-fg-2">{title}</h1>
           {subtitle && (

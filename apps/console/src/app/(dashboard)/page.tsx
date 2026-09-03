@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Waypoints, Inbox, Truck, Ban, ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
 import { Topbar } from "@/components/layout/topbar";
 import { Card } from "@/components/ui/card";
@@ -19,6 +20,11 @@ import { t } from "@/lib/i18n";
 export const dynamic = "force-dynamic";
 
 export default async function OverviewPage() {
+  // El resumen de plataforma es del superadmin; un miembro de proyecto entra
+  // directo a su workspace.
+  const access = await api.access();
+  if (access && !access.isPlatformAdmin) redirect("/projects");
+
   const [metrics, providers, failed, dead, audit, locale] = await Promise.all([
     api.metrics(),
     api.providers(),

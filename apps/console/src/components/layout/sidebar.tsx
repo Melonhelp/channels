@@ -6,7 +6,8 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ExternalLink, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { nav, navHeading, navLabel } from "@/lib/nav";
+import { buildNav, navHeading, navLabel } from "@/lib/nav";
+import type { ProjectAccess } from "@/lib/types";
 import { Logo } from "@/components/brand/logo";
 import { useLocale } from "@/components/i18n";
 import { t } from "@/lib/i18n";
@@ -17,17 +18,24 @@ export function Sidebar({
   deliveriesPending = null,
   connections = null,
   email = null,
+  isPlatformAdmin = false,
+  projects = [],
 }: {
   /** Badge en "Entregas": entregas pendientes de despachar. */
   deliveriesPending?: number | null;
   /** Total de conexiones, para el pie del sidebar. */
   connections?: number | null;
-  /** Email del superadmin autenticado (dev: null). */
+  /** Email del usuario autenticado (dev: null). */
   email?: string | null;
+  /** Superadmin de plataforma: ve la consola de operador completa. */
+  isPlatformAdmin?: boolean;
+  /** Proyectos del usuario (GET /admin/access). */
+  projects?: ProjectAccess[];
 }) {
   const pathname = usePathname();
   const locale = useLocale();
   const [collapsed, setCollapsed] = useState(false);
+  const sections = buildNav({ isPlatformAdmin, projects });
 
   useEffect(() => {
     // Se lee después del montaje a propósito: localStorage no existe en el SSR y
@@ -91,7 +99,7 @@ export function Sidebar({
       )}
 
       <nav className={cn("flex-1 space-y-1 overflow-y-auto pb-4", collapsed ? "px-2.5" : "px-3")}>
-        {nav.map((section, i) => (
+        {sections.map((section, i) => (
           <div key={i} className="space-y-1">
             {section.heading &&
               (collapsed ? (
@@ -148,14 +156,22 @@ export function Sidebar({
         <div className="m-3 rounded-xl bg-white/5 p-4">
           <div className="flex items-center justify-between">
             <h6 className="font-display text-sm font-semibold text-white">
-              {t(locale, "Consola de operador", "Operator console")}
+              {isPlatformAdmin
+                ? t(locale, "Consola de operador", "Operator console")
+                : t(locale, "Tus proyectos", "Your projects")}
             </h6>
             <span className="rounded-full bg-melon/20 px-2 py-0.5 text-[10px] font-semibold text-melon">
-              {t(locale, "Superadmin", "Superadmin")}
+              {isPlatformAdmin ? t(locale, "Superadmin", "Superadmin") : t(locale, "Proyectos", "Projects")}
             </span>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-white/45">
-            {connections != null
+            {!isPlatformAdmin
+              ? t(
+                  locale,
+                  `${projects.length} proyecto${projects.length === 1 ? "" : "s"} a tu nombre`,
+                  `${projects.length} project${projects.length === 1 ? "" : "s"} you belong to`,
+                )
+              : connections != null
               ? t(
                   locale,
                   `${connections} conexión${connections === 1 ? "" : "es"} en la plataforma`,

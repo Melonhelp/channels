@@ -33,15 +33,25 @@ export async function createSubscriberAction(input: {
   };
 }
 
+/** Edición del suscriptor/proyecto (superadmin). */
 export async function updateSubscriberAction(
   id: string,
-  input: { name?: string; webhookUrl?: string; active?: boolean },
+  input: {
+    name?: string;
+    webhookUrl?: string;
+    active?: boolean;
+    slug?: string | null;
+  },
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await apiMutate<{ subscriber: Subscriber }>(`/admin/subscribers/${id}`, {
     method: "PATCH",
     body: input,
   });
-  if (res.ok) revalidatePath("/subscribers");
+  if (res.ok) {
+    revalidatePath("/subscribers");
+    revalidatePath("/projects");
+    revalidatePath(`/projects/${id}`);
+  }
   return { ok: res.ok, error: res.error };
 }
 

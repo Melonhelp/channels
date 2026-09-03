@@ -7,7 +7,8 @@ import { ExternalLink, Menu } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
-import { nav, navHeading, navLabel } from "@/lib/nav";
+import { buildNav, navHeading, navLabel } from "@/lib/nav";
+import type { ProjectAccess } from "@/lib/types";
 import { useLocale } from "@/components/i18n";
 import { t } from "@/lib/i18n";
 
@@ -15,10 +16,17 @@ import { t } from "@/lib/i18n";
  * Navegación off-canvas para móvil/tablet. El <Sidebar> de escritorio se oculta
  * bajo `md`; este drawer lo reemplaza, abierto desde el hamburger de la topbar.
  */
-export function MobileNav() {
+export function MobileNav({
+  isPlatformAdmin = false,
+  projects = [],
+}: {
+  isPlatformAdmin?: boolean;
+  projects?: ProjectAccess[];
+}) {
   const pathname = usePathname();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
+  const sections = buildNav({ isPlatformAdmin, projects });
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
@@ -41,7 +49,7 @@ export function MobileNav() {
           <Logo />
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-6">
-          {nav.map((section, i) => (
+          {sections.map((section, i) => (
             <div key={i} className="space-y-1">
               {section.heading && (
                 <div className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-white/40">
