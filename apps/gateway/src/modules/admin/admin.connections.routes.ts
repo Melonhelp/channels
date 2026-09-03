@@ -83,6 +83,7 @@ export function adminConnectionsRoutes(): Router {
       const channelParam = queryString(req, 'channel');
       const statusParam = queryString(req, 'status');
       const tenantId = queryString(req, 'tenantId');
+      const subscriberId = queryString(req, 'subscriberId');
       const q = queryString(req, 'q')?.trim();
 
       let channel: ChannelKind | null = null;
@@ -102,6 +103,7 @@ export function adminConnectionsRoutes(): Router {
           ...(channel ? { channel } : {}),
           ...(status ? { status } : {}),
           ...(tenantId ? { tenantId } : {}),
+          ...(subscriberId ? { routes: { some: { subscriberId } } } : {}),
           ...(q
             ? {
                 OR: [

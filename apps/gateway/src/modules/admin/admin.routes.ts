@@ -11,16 +11,19 @@ import { z } from 'zod';
 
 import { loadEnv } from '../../config/env';
 import { findProvider } from '../../core/providers/registry';
-import { createSetupSession } from '../../core/setup.service';
+import { createSetupSession, publicSetupLink, revokeSetupSession, type SetupTheme } from '../../core/setup.service';
 import { isPlatformAdmin, requirePlatformAdmin } from '../../middleware/platform-admin';
+import { projectsOf } from '../../middleware/project-access';
 import { requireSsoAuth } from '../../middleware/sso-auth';
 import { AppError } from '../../shared/errors';
 import { queryString, wrap } from '../../shared/http';
 import { prisma } from '../../shared/prisma';
+import { ThemeSchema } from '../v1/v1.setup-links.routes';
 
 import { writeAudit } from './admin.audit';
 import { adminConnectionsRoutes } from './admin.connections.routes';
 import { adminDeliveriesRoutes } from './admin.deliveries.routes';
+import { adminProjectsRoutes } from './admin.projects.routes';
 import { adminSubscribersRoutes } from './admin.subscribers.routes';
 import { adminTenantsRoutes } from './admin.tenants.routes';
 
@@ -66,7 +69,13 @@ const SetupLinkSchema = z.object({
   channel: z.enum(['whatsapp', 'instagram', 'slack']),
   subscriberId: z.string().min(1),
   returnUrl: z.string().url().optional(),
+  failureUrl: z.string().url().optional(),
+  theme: ThemeSchema.optional(),
+  language: z.enum(['es', 'en', 'pt']).optional(),
+  reconnectConnectionId: z.string().min(1).optional(),
 });
+
+const SETUP_STATUSES = ['active', 'used', 'expired', 'revoked'] as const;
 
 function zero<T extends string>(keys: readonly T[]): Record<T, number> {
   return Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>;
@@ -76,10 +85,21 @@ export function adminRoutes(): Router {
   const router = Router();
   router.use(requireSsoAuth);
 
-  // Sin gate: la consola pregunta "¿soy superadmin?" antes de renderizar.
-  router.get('/access', (req, res) => {
-    res.json({ isPlatformAdmin: isPlatformAdmin(req), email: req.auth?.email ?? null });
-  });
+  // Sin gate: la consola pregunta "¿qué soy?" antes de renderizar. Un usuario
+  // que no es superadmin puede igual ser miembro de uno o más proyectos.
+  router.get(
+    '/access',
+    wrap(async (req, res) => {
+      res.json({
+        isPlatformAdmin: isPlatformAdmin(req),
+        email: req.auth?.email ?? null,
+        projects: await projectsOf(req),
+      });
+    }),
+  );
+
+  // Consola por proyecto: superadmin O miembro (gate propio adentro).
+  router.use(adminProjectsRoutes());
 
   router.use(requirePlatformAdmin);
 
@@ -180,6 +200,32 @@ export function adminRoutes(): Router {
     }),
   );
 
+  // GET /admin/setup-links?tenantId=&subscriberId=&status=
+  router.get(
+    '/setup-links',
+    wrap(async (req, res) => {
+      const tenantId = queryString(req, 'tenantId');
+      const subscriberId = queryString(req, 'subscriberId');
+      const status = queryString(req, 'status');
+      if (status && !SETUP_STATUSES.includes(status as (typeof SETUP_STATUSES)[number])) {
+        throw new AppError('BAD_REQUEST', 'invalid_status');
+      }
+      const rows = await prisma.setupSession.findMany({
+        where: {
+          ...(tenantId ? { tenantId } : {}),
+          ...(subscriberId ? { subscriberId } : {}),
+          ...(status ? { status } : {}),
+        },
+        include: { tenant: true, subscriber: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      });
+      res.json({
+        setupLinks: rows.map((r) => ({ ...publicSetupLink(r), subscriber: r.subscriber })),
+      });
+    }),
+  );
+
   // Genera un link de onboarding hospedado para un tenant concreto.
   router.post(
     '/setup-links',
@@ -201,9 +247,23 @@ export function adminRoutes(): Router {
         channel: target.channel,
         provider: target.provider,
         returnUrl: body.returnUrl ?? null,
+        failureUrl: body.failureUrl ?? null,
+        ...(body.theme ? { theme: body.theme as SetupTheme } : {}),
+        language: body.language ?? null,
+        reconnectConnectionId: body.reconnectConnectionId ?? null,
       });
       await writeAudit(req, 'setup_link.create', session.id, { ...body });
-      res.json({ url: session.url, expiresAt: session.expiresAt });
+      res.json({ id: session.id, url: session.url, expiresAt: session.expiresAt, status: session.status });
+    }),
+  );
+
+  router.post(
+    '/setup-links/:id/revoke',
+    wrap(async (req, res) => {
+      const id = req.params.id ?? '';
+      const session = await revokeSetupSession(id);
+      await writeAudit(req, 'setup_link.revoke', id);
+      res.json({ setupLink: publicSetupLink(session) });
     }),
   );
 
