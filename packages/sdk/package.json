@@ -1,0 +1,59 @@
+{
+  "name": "@melonhelp/channels-sdk",
+  "version": "0.1.0",
+  "description": "Typed client for the Melonhelp Channels API — WhatsApp, Instagram, Slack and Email from one /v1 surface.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/melonhelp/channels/tree/main/packages/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/melonhelp/channels.git",
+    "directory": "packages/sdk"
+  },
+  "keywords": [
+    "whatsapp",
+    "instagram",
+    "slack",
+    "email",
+    "messaging",
+    "api-client",
+    "melonhelp"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@melonhelp/channels-webhooks": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.6",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}
