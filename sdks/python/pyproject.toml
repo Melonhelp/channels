@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "melonhelp-channels"
+version = "0.1.0"
+description = "Python client for the Melonhelp Channels API — WhatsApp, Instagram, Slack and Email from one /v1 surface."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Melonhelp" }]
+keywords = ["whatsapp", "instagram", "slack", "email", "messaging", "webhooks", "melonhelp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Communications :: Chat",
+  "Typing :: Typed",
+]
+dependencies = ["httpx>=0.24"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[project.urls]
+Homepage = "https://github.com/melonhelp/channels"
+Source = "https://github.com/melonhelp/channels/tree/main/sdks/python"
+Issues = "https://github.com/melonhelp/channels/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/melonhelp_channels"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/melonhelp_channels", "README.md", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
