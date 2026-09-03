@@ -18,9 +18,10 @@ import { AppError } from '../shared/errors';
 import { newId } from '../shared/ids';
 import { prisma } from '../shared/prisma';
 
+import { incrementUsage } from './usage';
 import type { OutboundMedia, OutboundTemplate, SendOptions } from './providers/registry';
 import type { EventMedia, WindowState } from './types';
-import { IG_HUMAN_AGENT_MS, windowState } from './window';
+import { windowState } from './window';
 
 export type OutboundKind = 'text' | 'media' | 'template' | 'action';
 export type MessageAction = 'mark_seen' | 'typing_on' | 'typing_off';
@@ -91,9 +92,7 @@ export async function sendMessage(input: SendMessageInput): Promise<OutboundMess
 
   const windowedChannel = conn.channel === 'WHATSAPP' || conn.channel === 'INSTAGRAM';
   const needsWindow = windowedChannel && (kind === 'text' || kind === 'media');
-  if (needsWindow && !window.open && !canBypassWindow(conn, contact, input, now)) {
-    throw new AppError('UNPROCESSABLE', 'window_expired', { window });
-  }
+  if (needsWindow) assertWindow(conn, window, input);
 
   const payload: OutboundPayload = { to: input.to };
   if (input.text !== undefined) payload.text = input.text;
@@ -117,6 +116,8 @@ export async function sendMessage(input: SendMessageInput): Promise<OutboundMess
     },
   });
 
+  if (input.subscriberId) await incrementUsage(input.subscriberId, 'outbound');
+
   await outboundQueue().add(
     JOB.send,
     { outboundId: out.id },
@@ -127,14 +128,26 @@ export async function sendMessage(input: SendMessageInput): Promise<OutboundMess
 }
 
 /**
- * Instagram admite responder fuera de las 24h con el tag HUMAN_AGENT si un
- * humano real contesta dentro de los 7 días del último mensaje del cliente.
+ * Reglas de ventana para texto/adjuntos en WhatsApp e Instagram:
+ *
+ *   open        → pasa
+ *   human_agent → solo con `options.humanAgent` (IG: lo manda un humano real),
+ *                 si no 422 human_agent_required
+ *   closed      → 422 window_expired (o human_agent_window_expired si el envío
+ *                 pedía HUMAN_AGENT y esa ventana de 7 días también venció)
  */
-function canBypassWindow(conn: Connection, contact: Contact, input: SendMessageInput, now: Date): boolean {
-  if (conn.channel !== 'INSTAGRAM') return false;
-  if (input.options?.humanAgent !== true) return false;
-  if (!contact.lastInboundAt) return false;
-  return now.getTime() - contact.lastInboundAt.getTime() <= IG_HUMAN_AGENT_MS;
+function assertWindow(conn: Connection, window: WindowState, input: SendMessageInput): void {
+  if (window.state === 'open') return;
+  const wantsHumanAgent = input.options?.humanAgent === true;
+
+  if (window.state === 'human_agent') {
+    if (wantsHumanAgent) return;
+    throw new AppError('UNPROCESSABLE', 'human_agent_required', { window });
+  }
+  if (wantsHumanAgent && conn.channel === 'INSTAGRAM') {
+    throw new AppError('UNPROCESSABLE', 'human_agent_window_expired', { window });
+  }
+  throw new AppError('UNPROCESSABLE', 'window_expired', { window });
 }
 
 /** Vista pública de un envío (sin datos internos). */
