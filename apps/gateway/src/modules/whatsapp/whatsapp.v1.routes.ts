@@ -36,6 +36,10 @@ const SetupLinkSchema = z.object({
   tenantRef: z.string().min(1),
   tenantName: z.string().min(1).optional(),
   returnUrl: z.string().url().optional(),
+  failureUrl: z.string().url().optional(),
+  theme: z.record(z.unknown()).optional(),
+  language: z.enum(['es', 'en', 'pt']).optional(),
+  reconnectConnectionId: z.string().min(1).optional(),
   connectionTypes: z.array(z.enum(['dedicated', 'coexistence'])).min(1).optional(),
 });
 
@@ -145,6 +149,10 @@ export function whatsappV1Routes(): Router {
         channel: 'WHATSAPP',
         provider: 'KAPSO',
         returnUrl: body.returnUrl ?? null,
+        failureUrl: body.failureUrl ?? null,
+        ...(body.theme ? { theme: body.theme } : {}),
+        language: body.language ?? null,
+        reconnectConnectionId: body.reconnectConnectionId ?? null,
         ...(body.connectionTypes ? { state: { connectionTypes: body.connectionTypes } } : {}),
       });
       res.status(201).json({ setupId: session.id, url: session.url, expiresAt: session.expiresAt });

@@ -22,6 +22,9 @@ const SetupLinkSchema = z.object({
   tenantRef: z.string().min(1),
   tenantName: z.string().optional(),
   returnUrl: z.string().url().optional(),
+  failureUrl: z.string().url().optional(),
+  theme: z.record(z.unknown()).optional(),
+  language: z.enum(['es', 'en', 'pt']).optional(),
 });
 
 /**
@@ -51,6 +54,9 @@ async function createSetupLink(req: Request, res: Response): Promise<void> {
     channel: 'SLACK',
     provider: 'SLACK',
     returnUrl: input.returnUrl ?? null,
+    failureUrl: input.failureUrl ?? null,
+    ...(input.theme ? { theme: input.theme } : {}),
+    language: input.language ?? null,
   });
   res.status(201).json({ setupId: session.id, url: session.url, expiresAt: session.expiresAt });
 }

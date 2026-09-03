@@ -102,7 +102,7 @@ export const kapsoProvider: ChannelProvider = {
     return r ? { buffer: r.buffer, contentType: r.contentType } : null;
   },
 
-  /** Teardown del número en Kapso (corta webhooks y billing). Best-effort. */
+  /** Teardown del número en Kapso (corta webhooks y lo da de baja). Best-effort. */
   async remove(conn: Connection): Promise<void> {
     try {
       await deletePhoneNumber(conn.externalId);

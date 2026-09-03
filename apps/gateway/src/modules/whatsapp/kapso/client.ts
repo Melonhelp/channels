@@ -186,7 +186,7 @@ export async function listCustomerNumbers(customerId: string): Promise<KapsoNumb
 }
 
 /**
- * Teardown de un número en Kapso: deja de recibir/enviar y actualiza el billing.
+ * Teardown de un número en Kapso: deja de recibir/enviar y lo da de baja en Kapso.
  * `phoneNumberId` es el de Meta (nuestro `Connection.externalId`).
  */
 export async function deletePhoneNumber(phoneNumberId: string): Promise<void> {
