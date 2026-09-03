@@ -82,7 +82,11 @@ export async function upsertConnection(input: UpsertConnectionInput): Promise<Co
 export async function ensureRoute(
   connectionId: string,
   subscriberId: string,
-  opts: { active?: boolean; webhookUrl?: string | null; config?: Record<string, unknown> } = {},
+  opts: {
+    active?: boolean;
+    webhookUrl?: string | null;
+    config?: Record<string, unknown>;
+  } = {},
 ): Promise<void> {
   await prisma.route.upsert({
     where: { connectionId_subscriberId: { connectionId, subscriberId } },
@@ -187,6 +191,8 @@ export function publicConnection(conn: Connection) {
   return {
     id: conn.id,
     tenantId: conn.tenantId,
+    /** Alias público (CONTRACT: customer). */
+    customerId: conn.tenantId,
     channel: conn.channel.toLowerCase(),
     provider: conn.provider,
     externalId: conn.externalId,
@@ -196,8 +202,33 @@ export function publicConnection(conn: Connection) {
     settings: conn.settings ?? {},
     tokenExpiresAt: conn.tokenExpiresAt,
     lastInboundAt: conn.lastInboundAt,
+    lastHealth: conn.lastHealth ?? null,
+    lastHealthAt: conn.lastHealthAt,
     lastError: conn.lastError,
     createdAt: conn.createdAt,
     updatedAt: conn.updatedAt,
   };
+}
+
+/**
+ * Corre el health check del provider y lo persiste (`lastHealth`/`lastHealthAt`).
+ * Un provider sin `health` devuelve `{ supported: false }` sin fallar.
+ */
+export async function runConnectionHealth(id: string): Promise<Record<string, unknown>> {
+  const conn = await prisma.connection.findUnique({ where: { id } });
+  if (!conn) throw new AppError('NOT_FOUND', 'connection_not_found');
+  const provider = findProvider(conn.provider);
+  if (!provider?.health) return { supported: false, status: conn.status };
+
+  let health: Record<string, unknown>;
+  try {
+    health = { ...(await provider.health(conn)), checkedAt: new Date().toISOString() };
+  } catch (err) {
+    health = { ok: false, error: err instanceof Error ? err.message : String(err), checkedAt: new Date().toISOString() };
+  }
+  await prisma.connection.update({
+    where: { id },
+    data: { lastHealth: health as Prisma.InputJsonValue, lastHealthAt: new Date() },
+  });
+  return health;
 }
