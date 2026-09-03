@@ -1,0 +1,27 @@
+# Lint config for the published specs.
+#
+#   npx @redocly/cli lint --config spec/redocly.yaml
+#
+# Two rules are turned off on purpose:
+#   - `security-defined` on webhooks.yaml: there Channels is the *client* and your
+#     server is the API. Authentication is the signature headers, not a scheme.
+#   - `no-server-example.com`: openapi.yaml deliberately lists the self-hosted
+#     localhost server, and webhooks.yaml uses a placeholder for your endpoint.
+extends:
+  - recommended
+
+apis:
+  channels@v1:
+    root: ./openapi.yaml
+    rules:
+      no-server-example.com: off
+
+  channels-webhooks@v1:
+    root: ./webhooks.yaml
+    rules:
+      security-defined: off
+      no-server-example.com: off
+      no-unused-components: off
+
+rules:
+  no-server-example.com: off

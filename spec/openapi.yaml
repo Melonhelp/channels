@@ -1,0 +1,3260 @@
+openapi: 3.1.0
+
+info:
+  title: Melonhelp Channels API
+  version: '1.0.0'
+  summary: One API for WhatsApp, Instagram, Slack and Email.
+  description: |
+    **Melonhelp Channels** is a messaging gateway: your customers connect their own
+    WhatsApp number, Instagram account, Slack workspace or inbound email address
+    through a hosted setup link, and from then on you receive their conversations
+    as signed webhooks and reply through a single `POST /v1/messages`.
+
+    This document is generated from `docs/CONTRACT.md`, which is the source of
+    truth for the gateway, the SDKs, the CLI and the MCP server.
+
+    ## Authentication
+
+    Every `/v1` endpoint takes your project API key as a bearer token:
+
+    ```
+    Authorization: Bearer chk_<prefix>_<secret>
+    ```
+
+    The `/webhooks/*` (provider callbacks), `/oauth/*` and `/connect/*` routes are
+    public and authenticated by the provider's own signature or a one-time token;
+    they are not part of this document.
+
+    ## Errors
+
+    Failures answer `{ "error": "<slug>", "detail": … }`. The slug is stable and
+    safe to branch on; `detail` is for humans. Notable ones:
+
+    | Status | Slug | Meaning |
+    |---|---|---|
+    | 401 | `unauthorized` | Missing, malformed or revoked API key |
+    | 404 | `connection_not_found` | Unknown, or not routed to your project |
+    | 409 | `idempotency_key_reused` | Same `Idempotency-Key`, different body |
+    | 422 | `window_expired` | The 24 h service window is closed |
+    | 429 | `rate_limited` | Slow down; see `Retry-After` |
+
+    ## Pagination
+
+    List endpoints take `limit` and `cursor` and answer with the collection plus
+    `nextCursor`. Keep passing `nextCursor` back as `cursor` until it is `null`.
+
+    ## Idempotency
+
+    `POST /v1/messages` accepts an `Idempotency-Key`. The first response for a key
+    is cached for 24 h and replayed verbatim; reusing a key with a different body
+    is a `409`.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  contact:
+    name: Melonhelp Channels
+    url: https://github.com/melonhelp/channels
+
+servers:
+  - url: http://localhost:4200
+    description: Local gateway (set `PUBLIC_URL` to your own deployment)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Project
+    description: Who you are and your usage.
+  - name: Webhook
+    description: Test and resume your outbound webhook.
+  - name: Customers
+    description: Your tenants, keyed by your own `external_customer_id`.
+  - name: SetupLinks
+    description: Hosted onboarding links for every channel.
+  - name: Connections
+    description: A connected account — a WhatsApp number, an IG account, a Slack workspace, an address.
+  - name: Contacts
+    description: Conversation partners and their service window.
+  - name: Messages
+    description: Send messages and read the unified history.
+  - name: Media
+    description: Download attachments referenced by events.
+  - name: Events
+    description: Delivery log and replay.
+  - name: Routes
+    description: Which connections are delivered to you, and how.
+  - name: Instagram
+    description: Instagram-only surface — comments, ice breakers, persistent menu, token lifecycle.
+  - name: WhatsApp
+    description: WhatsApp-only surface — templates, backfill, Evolution (QR) connections.
+  - name: Slack
+    description: Slack-only surface.
+  - name: Email
+    description: Email-only surface — inbound addresses.
+  - name: Test
+    description: Synthetic events for local development.
+
+paths:
+  # ── Project ────────────────────────────────────────────────────────────────
+  /v1/me:
+    get:
+      tags: [Project]
+      summary: Current project
+      description: Your project, its webhook URL and this period's usage counters.
+      operationId: getMe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  # ── Webhook ────────────────────────────────────────────────────────────────
+  /v1/webhook/test:
+    post:
+      tags: [Webhook]
+      summary: Send a test ping
+      description: Delivers a signed `ping` event to your webhook URL and reports what it answered.
+      operationId: testWebhook
+      responses:
+        '200':
+          description: The ping was attempted; `ok` says whether your endpoint accepted it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTestResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: No webhook URL is configured for this project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /v1/webhook/resume:
+    post:
+      tags: [Webhook]
+      summary: Resume a paused webhook
+      description: |
+        Lifts an auto-pause (10 consecutive failures, or >85 % failures over 15 min
+        with at least 40 deliveries) and releases the `PENDING` deliveries that
+        piled up behind it.
+      operationId: resumeWebhook
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResumeResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ── Customers ──────────────────────────────────────────────────────────────
+  /v1/customers:
+    get:
+      tags: [Customers]
+      summary: List customers
+      operationId: listCustomers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customers, nextCursor]
+                properties:
+                  customers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Customer'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/customers/{ref}:
+    parameters:
+      - $ref: '#/components/parameters/CustomerRef'
+    get:
+      tags: [Customers]
+      summary: Get a customer
+      description: Looks the customer up by **your** `external_customer_id`.
+      operationId: getCustomer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customer]
+                properties:
+                  customer:
+                    $ref: '#/components/schemas/Customer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Customers]
+      summary: Update a customer
+      description: Renames the customer or replaces its metadata. The `ref` itself is immutable.
+      operationId: updateCustomer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerUpdateRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customer]
+                properties:
+                  customer:
+                    $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Setup links ────────────────────────────────────────────────────────────
+  /v1/setup-links:
+    post:
+      tags: [SetupLinks]
+      summary: Create a setup link
+      description: |
+        Creates a hosted onboarding link for one of your customers. Redirect them
+        to `url`; when they finish, Channels sends them to your `returnUrl` with
+        `?channels=connected&channel=…&connectionId=conn_…&setupLinkId=setup_…`,
+        or to `failureUrl` (falling back to `returnUrl`) with
+        `?channels=failed&reason=<slug>`.
+
+        Only one link can be active per customer and channel at a time.
+      operationId: createSetupLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupLinkCreateRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: A different active link already exists for this customer and channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /v1/setup-links/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SetupLinkId'
+    get:
+      tags: [SetupLinks]
+      summary: Get a setup link
+      description: |
+        Poll this to follow onboarding without waiting for the webhook: `status`
+        is the lifecycle of the link, `setupStatus` the progress of the attempt.
+      operationId: getSetupLink
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [SetupLinks]
+      summary: Update a setup link
+      operationId: updateSetupLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupLinkUpdateRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /v1/setup-links/{id}/revoke:
+    post:
+      tags: [SetupLinks]
+      summary: Revoke a setup link
+      description: Makes the link unusable. Connections it already produced are untouched.
+      operationId: revokeSetupLink
+      parameters:
+        - $ref: '#/components/parameters/SetupLinkId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Connections ────────────────────────────────────────────────────────────
+  /v1/connections:
+    get:
+      tags: [Connections]
+      summary: List connections
+      description: Only connections routed to your project are visible.
+      operationId: listConnections
+      parameters:
+        - name: customer
+          in: query
+          description: Your `external_customer_id`.
+          schema:
+            type: string
+        - name: channel
+          in: query
+          schema:
+            $ref: '#/components/schemas/ChannelSlug'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ConnectionStatus'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections, nextCursor]
+                properties:
+                  connections:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Connection'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/connections/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags: [Connections]
+      summary: Get a connection
+      description: Includes a live provider diagnosis in `health` (best effort; never fails the call).
+      operationId: getConnection
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection, health]
+                properties:
+                  connection:
+                    $ref: '#/components/schemas/Connection'
+                  health:
+                    $ref: '#/components/schemas/ConnectionHealth'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Connections]
+      summary: Update a connection
+      operationId: updateConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionUpdateRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/connections/{id}/disconnect:
+    post:
+      tags: [Connections]
+      summary: Disconnect
+      description: Stops sending and receiving but keeps the connection and its history.
+      operationId: disconnectConnection
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/connections/{id}/remove:
+    post:
+      tags: [Connections]
+      summary: Remove
+      description: Unsubscribes at the provider and deletes the connection. Irreversible.
+      operationId: removeConnection
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/connections/{id}/resubscribe:
+    post:
+      tags: [Connections]
+      summary: Re-subscribe the provider webhook
+      description: The fix for "the account is connected but no events arrive".
+      operationId: resubscribeConnection
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: This provider does not support re-subscription.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /v1/connections/{id}/health:
+    post:
+      tags: [Connections]
+      summary: Run a health check
+      description: |
+        Asks the provider about this connection right now — token validity, webhook
+        subscription, phone registration. It is a `POST` because it performs live
+        provider calls and can update the stored connection status.
+      operationId: checkConnectionHealth
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [health]
+                properties:
+                  health:
+                    $ref: '#/components/schemas/ConnectionHealth'
+                  connection:
+                    $ref: '#/components/schemas/Connection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Contacts ───────────────────────────────────────────────────────────────
+  /v1/connections/{id}/contacts:
+    get:
+      tags: [Contacts]
+      summary: List contacts
+      operationId: listContacts
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contacts, nextCursor]
+                properties:
+                  contacts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Contact'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/connections/{id}/contacts/{peerId}:
+    get:
+      tags: [Contacts]
+      summary: Get a contact
+      description: Includes the service window — check it before sending on WhatsApp or Instagram.
+      operationId: getContact
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/PeerId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contact, window]
+                properties:
+                  contact:
+                    $ref: '#/components/schemas/Contact'
+                  window:
+                    $ref: '#/components/schemas/Window'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Messages ───────────────────────────────────────────────────────────────
+  /v1/connections/{id}/messages:
+    get:
+      tags: [Messages]
+      summary: List messages
+      description: Unified history — inbound, echo and outbound — newest first.
+      operationId: listMessages
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - name: peerId
+          in: query
+          description: Restrict to one conversation.
+          schema:
+            type: string
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [inbound, echo, outbound]
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages, nextCursor]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Message'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/messages:
+    post:
+      tags: [Messages]
+      summary: Send a message
+      description: |
+        Queues an outbound message and answers `202`. The real send happens in the
+        background; its outcome arrives as a `message.status` event.
+
+        Exactly one payload must be present: `text`, `media`, `template`, `action`,
+        `reaction`, `quickReplies`, `buttons` or `generic`.
+
+        On WhatsApp and Instagram a plain `text` or `media` reply requires an open
+        24 h window — otherwise `422 window_expired`. WhatsApp reopens it with an
+        approved `template`; Instagram cannot, you have to wait for the customer.
+      operationId: sendMessage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          description: |
+            Unprocessable. `window_expired` carries the current `window` so you can
+            decide between a template and waiting.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowExpiredError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /v1/messages/{id}:
+    get:
+      tags: [Messages]
+      summary: Get an outbound message
+      operationId: getMessage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Outbound message id (`out_…`).
+          schema:
+            type: string
+          example: out_9f2c1a4b7d3e
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundMessage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Media ──────────────────────────────────────────────────────────────────
+  /v1/media/{id}:
+    get:
+      tags: [Media]
+      summary: Download media
+      description: |
+        Streams the attachment. Channels fetches it from the provider on first
+        request and may cache it; provider URLs expire (7 days on Instagram), so
+        download anything you need to keep.
+      operationId: downloadMedia
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Media id (`med_…`) from `message.media[].id`.
+          schema:
+            type: string
+          example: med_3a91c7d2e845
+      responses:
+        '200':
+          description: The file, with the provider's `Content-Type`.
+          headers:
+            Content-Disposition:
+              description: '`inline; filename="…"`'
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Events ─────────────────────────────────────────────────────────────────
+  /v1/events:
+    get:
+      tags: [Events]
+      summary: List event deliveries
+      description: Your delivery log — what Channels sent you and how it went.
+      operationId: listEvents
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: type
+          in: query
+          description: Event type, e.g. `message.received`.
+          schema:
+            type: string
+        - name: connectionId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, nextCursor]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EventDelivery'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/events/replay:
+    post:
+      tags: [Events]
+      summary: Replay events
+      description: |
+        Re-delivers already-emitted events in a time range. The `dlv_…` ids are the
+        same as the first time, so a receiver that dedupes on `webhook-id` is safe.
+      operationId: replayEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventReplayRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count:
+                    type: integer
+                    description: Deliveries queued for re-sending.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ── Routes ─────────────────────────────────────────────────────────────────
+  /v1/routes:
+    post:
+      tags: [Routes]
+      summary: Create or update a route
+      description: |
+        Routes a connection to your project. A route is what makes a connection
+        visible to you at all, and carries the per-connection delivery settings:
+        debounce, a webhook URL override and an event-type filter.
+      operationId: createRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteCreateRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [route]
+                properties:
+                  route:
+                    $ref: '#/components/schemas/Route'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/routes/{connectionId}:
+    delete:
+      tags: [Routes]
+      summary: Delete a route
+      description: Stops deliveries for that connection. Soft delete — the history stays.
+      operationId: deleteRoute
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: conn_5b1e7c9a2f40
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Instagram ──────────────────────────────────────────────────────────────
+  /v1/instagram/setup-links:
+    post:
+      tags: [Instagram]
+      summary: Create an Instagram setup link
+      description: Channel alias of `POST /v1/setup-links` with the instagram channel.
+      operationId: createInstagramSetupLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelSetupLinkRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/instagram/accounts:
+    get:
+      tags: [Instagram]
+      summary: List Instagram accounts
+      operationId: listInstagramAccounts
+      parameters:
+        - name: customer
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, nextCursor]
+                properties:
+                  accounts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Connection'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/instagram/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags: [Instagram]
+      summary: Get an Instagram account
+      operationId: getInstagramAccount
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account]
+                properties:
+                  account:
+                    $ref: '#/components/schemas/Connection'
+                  health:
+                    $ref: '#/components/schemas/ConnectionHealth'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Instagram]
+      summary: Remove an Instagram account
+      operationId: deleteInstagramAccount
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/refresh-token:
+    post:
+      tags: [Instagram]
+      summary: Refresh the long-lived token
+      description: Instagram tokens last 60 days. Channels also refreshes on a schedule.
+      operationId: refreshInstagramToken
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account]
+                properties:
+                  account:
+                    $ref: '#/components/schemas/Connection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /v1/instagram/accounts/{id}/resubscribe:
+    post:
+      tags: [Instagram]
+      summary: Re-subscribe to the `messages` field
+      operationId: resubscribeInstagramAccount
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/health:
+    post:
+      tags: [Instagram]
+      summary: Diagnose an Instagram account
+      operationId: checkInstagramAccountHealth
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [health]
+                properties:
+                  health:
+                    $ref: '#/components/schemas/ConnectionHealth'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/profile:
+    get:
+      tags: [Instagram]
+      summary: Get the account profile
+      operationId: getInstagramProfile
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile:
+                    $ref: '#/components/schemas/InstagramProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/contacts/{igsid}:
+    get:
+      tags: [Instagram]
+      summary: Get a contact by IGSID
+      description: Resolves the profile from Meta on first sight, and returns the window.
+      operationId: getInstagramContact
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - name: igsid
+          in: path
+          required: true
+          description: Instagram-scoped user id.
+          schema:
+            type: string
+          example: '7148923014567890'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contact, window]
+                properties:
+                  contact:
+                    $ref: '#/components/schemas/Contact'
+                  window:
+                    $ref: '#/components/schemas/Window'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/messages:
+    post:
+      tags: [Instagram]
+      summary: Send an Instagram message
+      description: Shortcut for `POST /v1/messages` with this account's `connectionId`.
+      operationId: sendInstagramMessage
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelSendMessageRequest'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          description: Unprocessable; `window_expired` carries the window.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowExpiredError'
+
+  /v1/instagram/accounts/{id}/comments:
+    get:
+      tags: [Instagram]
+      summary: List comments and mentions
+      operationId: listInstagramComments
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - name: since
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: mediaId
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comments, nextCursor]
+                properties:
+                  comments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/InstagramComment'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/comments/{commentId}/reply:
+    post:
+      tags: [Instagram]
+      summary: Reply publicly to a comment
+      operationId: replyInstagramComment
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/CommentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  maxLength: 2200
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                    description: Provider id of the new comment.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/comments/{commentId}/hide:
+    post:
+      tags: [Instagram]
+      summary: Hide a comment
+      operationId: hideInstagramComment
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/CommentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/comments/{commentId}/unhide:
+    post:
+      tags: [Instagram]
+      summary: Unhide a comment
+      operationId: unhideInstagramComment
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/CommentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/comments/{commentId}/private-reply:
+    post:
+      tags: [Instagram]
+      summary: Private reply to a comment
+      description: |
+        Opens a DM from a public comment. Meta allows exactly **one** private reply
+        per comment, within 7 days of it being posted.
+      operationId: privateReplyInstagramComment
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+        - $ref: '#/components/parameters/CommentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The comment already got its one private reply, or it is too old.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /v1/instagram/accounts/{id}/ice-breakers:
+    parameters:
+      - $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags: [Instagram]
+      summary: Get ice breakers
+      operationId: getInstagramIceBreakers
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IceBreakersConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Instagram]
+      summary: Set ice breakers
+      description: Up to 4 questions shown before the first message of a conversation.
+      operationId: setInstagramIceBreakers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IceBreakersConfig'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IceBreakersConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Instagram]
+      summary: Delete ice breakers
+      operationId: deleteInstagramIceBreakers
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/persistent-menu:
+    parameters:
+      - $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags: [Instagram]
+      summary: Get the persistent menu
+      operationId: getInstagramPersistentMenu
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersistentMenuConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Instagram]
+      summary: Set the persistent menu
+      operationId: setInstagramPersistentMenu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersistentMenuConfig'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersistentMenuConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Instagram]
+      summary: Delete the persistent menu
+      operationId: deleteInstagramPersistentMenu
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/instagram/accounts/{id}/reconcile:
+    post:
+      tags: [Instagram]
+      summary: Reconcile conversations
+      description: |
+        Pulls recent conversations from Meta and re-ingests anything the webhook
+        missed. Idempotent on `providerMessageId`.
+      operationId: reconcileInstagramAccount
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sinceHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 720
+                  default: 48
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imported, skipped]
+                properties:
+                  scanned:
+                    type: integer
+                  imported:
+                    type: integer
+                  skipped:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── WhatsApp ───────────────────────────────────────────────────────────────
+  /v1/whatsapp/setup-links:
+    post:
+      tags: [WhatsApp]
+      summary: Create a WhatsApp setup link
+      description: Channel alias of `POST /v1/setup-links` with the whatsapp channel.
+      operationId: createWhatsAppSetupLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ChannelSetupLinkRequest'
+                - type: object
+                  properties:
+                    options:
+                      type: object
+                      properties:
+                        connectionTypes:
+                          type: array
+                          items:
+                            type: string
+                            enum: [dedicated, coexistence]
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/whatsapp/connections/{id}/resolve:
+    post:
+      tags: [WhatsApp]
+      summary: Resolve a pending number
+      description: Finishes onboarding for a number the provider left `PENDING`.
+      operationId: resolveWhatsAppConnection
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id:
+                    type: string
+                  status:
+                    $ref: '#/components/schemas/ConnectionStatus'
+                  displayName:
+                    type: [string, 'null']
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/whatsapp/templates/examples:
+    get:
+      tags: [WhatsApp]
+      summary: List example templates
+      description: Ready-made templates you can submit as-is. No connection required.
+      operationId: listWhatsAppTemplateExamples
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WhatsAppTemplateExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/whatsapp/connections/{id}/templates:
+    parameters:
+      - $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags: [WhatsApp]
+      summary: List the customer's templates
+      operationId: listWhatsAppTemplates
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WhatsAppTemplate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [WhatsApp]
+      summary: Create a template
+      description: Submits a template for Meta approval, from an example key or a full payload.
+      operationId: createWhatsAppTemplate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WhatsAppTemplateCreateRequest'
+      responses:
+        '201':
+          description: Submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsAppTemplate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /v1/whatsapp/connections/{id}/backfill:
+    post:
+      tags: [WhatsApp]
+      summary: Backfill inbound history
+      description: |
+        Re-ingests inbound messages the provider never delivered (it only retries
+        for a couple of minutes). Idempotent on `providerMessageId`.
+      operationId: backfillWhatsAppConnection
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sinceHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 720
+                  default: 48
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imported, skipped]
+                properties:
+                  imported:
+                    type: integer
+                  skipped:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/whatsapp/evolution/connections:
+    post:
+      tags: [WhatsApp]
+      summary: Create a self-hosted (QR) connection
+      description: |
+        Creates a Baileys/Evolution connection paired by QR. Self-host only — it
+        does not use the WhatsApp Cloud API and is not covered by Meta's terms for
+        business messaging.
+      operationId: createEvolutionConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer]
+              properties:
+                customer:
+                  $ref: '#/components/schemas/CustomerRefInput'
+                phoneNumber:
+                  type: string
+                  description: E.164, if you already know it.
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection]
+                properties:
+                  connection:
+                    $ref: '#/components/schemas/Connection'
+                  qrcode:
+                    type: [string, 'null']
+                    description: Data-URL PNG of the pairing QR.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/whatsapp/evolution/connections/{id}/qr:
+    get:
+      tags: [WhatsApp]
+      summary: Get the current pairing QR
+      description: Poll until the connection turns `ACTIVE`.
+      operationId: getEvolutionQr
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvolutionQr'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Slack ──────────────────────────────────────────────────────────────────
+  /v1/slack/setup-links:
+    post:
+      tags: [Slack]
+      summary: Create a Slack setup link
+      description: Channel alias of `POST /v1/setup-links` with the slack channel.
+      operationId: createSlackSetupLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelSetupLinkRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/slack/connections/{id}/channels:
+    get:
+      tags: [Slack]
+      summary: List workspace conversations
+      operationId: listSlackChannels
+      parameters:
+        - $ref: '#/components/parameters/ConnectionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels]
+                properties:
+                  channels:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SlackChannel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Email ──────────────────────────────────────────────────────────────────
+  /v1/email/addresses:
+    get:
+      tags: [Email]
+      summary: List inbound addresses
+      operationId: listEmailAddresses
+      parameters:
+        - name: customer
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [addresses, nextCursor]
+                properties:
+                  addresses:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Connection'
+                  nextCursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Email]
+      summary: Create an inbound address
+      description: |
+        Email has no hosted onboarding page: the connection is created directly.
+        The address is `<localPart>@<EMAIL_INBOUND_DOMAIN>`, derived from the
+        customer name when `localPart` is omitted.
+      operationId: createEmailAddress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer]
+              properties:
+                customer:
+                  $ref: '#/components/schemas/CustomerRefInput'
+                localPart:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: '^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: That local part is taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ── Test ───────────────────────────────────────────────────────────────────
+  /v1/test/trigger:
+    post:
+      tags: [Test]
+      summary: Trigger a synthetic event
+      description: |
+        Emits a fabricated event of the given type through the real delivery
+        pipeline — signature, retries and all. Handy with `channels listen`.
+      operationId: triggerTestEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  description: Any type from the event catalog.
+                  example: message.received
+                connectionId:
+                  type: string
+                  description: Use a real connection instead of a fabricated one.
+                data:
+                  type: object
+                  additionalProperties: true
+                  description: Deep-merged over the generated `data`.
+      responses:
+        '202':
+          description: Queued for delivery
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveryId, type]
+                properties:
+                  deliveryId:
+                    type: string
+                  type:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Project API key: `Authorization: Bearer chk_<prefix>_<secret>`.
+        Rotate it from the console; the previous key stops working immediately.
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size (max 200).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: The `nextCursor` of the previous page.
+      schema:
+        type: string
+    ConnectionId:
+      name: id
+      in: path
+      required: true
+      description: Connection id (`conn_…`).
+      schema:
+        type: string
+      example: conn_5b1e7c9a2f40
+    SetupLinkId:
+      name: id
+      in: path
+      required: true
+      description: Setup link id (`setup_…`).
+      schema:
+        type: string
+      example: setup_71d3ba9c04e5f2a8
+    CustomerRef:
+      name: ref
+      in: path
+      required: true
+      description: Your `external_customer_id`.
+      schema:
+        type: string
+      example: workspace_42
+    PeerId:
+      name: peerId
+      in: path
+      required: true
+      description: |
+        The counterpart's id on that channel — a phone number, an IGSID, a Slack
+        user id or an email address. URL-encode it.
+      schema:
+        type: string
+      example: '5491155550000'
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      description: Provider comment id.
+      schema:
+        type: string
+      example: '17912345678901234'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Deduplicates retries for 24 h: the first response for a key is replayed
+        verbatim. Reusing a key with a different body answers `409`.
+      schema:
+        type: string
+        maxLength: 255
+      example: 8f14e45f-ea0f-4b3a-9c1d-6e2b0a71c3d5
+
+  responses:
+    BadRequest:
+      description: Malformed request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, malformed or revoked API key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: unauthorized
+    NotFound:
+      description: Unknown, or not routed to your project.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: connection_not_found
+    IdempotencyConflict:
+      description: The same `Idempotency-Key` was replayed with a different body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: idempotency_key_reused
+    Unprocessable:
+      description: Well-formed, but not actionable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: rate_limited
+
+  schemas:
+    # ── shared ──────────────────────────────────────────────────────────────
+    Error:
+      type: object
+      title: Error
+      description: Every failure has this shape.
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Stable slug. Branch on this.
+          example: window_expired
+        detail:
+          description: Free-form context for humans, or a structured payload.
+        requestId:
+          type: string
+          description: Also sent as the `X-Request-Id` header.
+      additionalProperties: true
+
+    WindowExpiredError:
+      type: object
+      title: WindowExpiredError
+      description: The `422` returned when the service window is closed.
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: window_expired
+        window:
+          $ref: '#/components/schemas/Window'
+        detail:
+          type: object
+          properties:
+            window:
+              $ref: '#/components/schemas/Window'
+          additionalProperties: true
+      additionalProperties: true
+
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          const: true
+
+    NextCursor:
+      type: [string, 'null']
+      description: Pass back as `cursor`. `null` means this was the last page.
+
+    ChannelSlug:
+      type: string
+      enum: [whatsapp, instagram, slack, email]
+
+    ProviderKey:
+      type: string
+      description: Which integration backs the connection.
+      enum: [KAPSO, EVOLUTION, INSTAGRAM, SLACK, RESEND]
+
+    ConnectionStatus:
+      type: string
+      enum: [PENDING, ACTIVE, DISCONNECTED, ERROR, REVOKED]
+
+    MediaKind:
+      type: string
+      enum: [image, video, audio, document, sticker, file]
+
+    DeliveryStatus:
+      type: string
+      enum: [PENDING, DELIVERED, FAILED, DEAD]
+
+    CustomerRefInput:
+      type: object
+      title: CustomerRef
+      description: Identifies one of your tenants. Created on first use.
+      required: [ref]
+      properties:
+        ref:
+          type: string
+          description: Your `external_customer_id` — a workspace id, an account id…
+          minLength: 1
+          maxLength: 191
+          example: workspace_42
+        name:
+          type: string
+          maxLength: 191
+          description: Display name, shown on the hosted setup page.
+          example: Acme SRL
+
+    # ── project ─────────────────────────────────────────────────────────────
+    Project:
+      type: object
+      title: Project
+      required: [id, name, keyPrefix, active, createdAt]
+      properties:
+        id:
+          type: string
+          example: sub_2f9a4c1b7e03
+        name:
+          type: string
+          example: Tickets
+        kind:
+          type: string
+          enum: [TICKETS, AGENTS, CUSTOM]
+        keyPrefix:
+          type: string
+          description: The `<prefix>` of your API key. Safe to log.
+          example: a1b2c3d4
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    Usage:
+      type: object
+      title: Usage
+      description: Counters for the current calendar month (UTC). Informational only; nothing is capped.
+      required: [period, inbound, outbound, deliveries, messages, connections]
+      properties:
+        period:
+          type: string
+          description: '`YYYY-MM`.'
+          example: '2026-09'
+        inbound:
+          type: integer
+          description: Message events delivered to your project.
+        outbound:
+          type: integer
+          description: Messages sent through `POST /v1/messages`.
+        deliveries:
+          type: integer
+          description: Webhook delivery attempts.
+        messages:
+          type: integer
+          description: Inbound + outbound in the current period.
+        connections:
+          type: integer
+          description: Connections with an active route to your project.
+
+    Me:
+      type: object
+      title: Me
+      required: [project, webhookUrl, usage]
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        webhookUrl:
+          type: [string, 'null']
+          format: uri
+        webhookPausedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Set while auto-pause is in effect. Clear it with `/v1/webhook/resume`.
+        usage:
+          $ref: '#/components/schemas/Usage'
+
+    WebhookTestResult:
+      type: object
+      title: WebhookTestResult
+      required: [deliveryId, url, status, ok]
+      properties:
+        deliveryId:
+          type: string
+          example: dlv_6c2a91f70b34
+        url:
+          type: string
+          format: uri
+        status:
+          type: [integer, 'null']
+          description: What your endpoint answered, or `null` if it never did.
+        ok:
+          type: boolean
+        durationMs:
+          type: integer
+        error:
+          type: [string, 'null']
+
+    WebhookResumeResult:
+      type: object
+      title: WebhookResumeResult
+      required: [resumed]
+      properties:
+        resumed:
+          type: boolean
+        pendingDeliveries:
+          type: integer
+          description: Deliveries released from the pause.
+
+    # ── customer ────────────────────────────────────────────────────────────
+    Customer:
+      type: object
+      title: Customer
+      description: One of your tenants. `ref` is your `external_customer_id`.
+      required: [id, ref, name, createdAt]
+      properties:
+        id:
+          type: string
+          example: ten_8a37f5b1c920
+        ref:
+          type: [string, 'null']
+          example: workspace_42
+        name:
+          type: string
+          example: Acme SRL
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CustomerUpdateRequest:
+      type: object
+      title: CustomerUpdateRequest
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          maxLength: 191
+        metadata:
+          type: object
+          additionalProperties: true
+
+    # ── connection ──────────────────────────────────────────────────────────
+    Connection:
+      type: object
+      title: Connection
+      description: A connected account — a WhatsApp number, an Instagram account, a Slack workspace, an inbound address.
+      required: [id, channel, provider, externalId, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: conn_5b1e7c9a2f40
+        customerId:
+          type: string
+          example: ten_8a37f5b1c920
+        channel:
+          $ref: '#/components/schemas/ChannelSlug'
+        provider:
+          $ref: '#/components/schemas/ProviderKey'
+        externalId:
+          type: string
+          description: The provider's own id — phone number id, IG user id, team id, address.
+          example: '17841400000000000'
+        displayName:
+          type: [string, 'null']
+          example: acme.oficial
+        status:
+          $ref: '#/components/schemas/ConnectionStatus'
+        meta:
+          type: object
+          additionalProperties: true
+          description: Provider metadata (username, phone number, workspace name…).
+        settings:
+          type: object
+          additionalProperties: true
+          description: Your own per-connection settings.
+        tokenExpiresAt:
+          type: [string, 'null']
+          format: date-time
+        lastInboundAt:
+          type: [string, 'null']
+          format: date-time
+        lastError:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ConnectionEnvelope:
+      type: object
+      required: [connection]
+      properties:
+        connection:
+          $ref: '#/components/schemas/Connection'
+
+    ConnectionHealth:
+      type: object
+      title: ConnectionHealth
+      description: |
+        Live provider diagnosis. The keys depend on the provider — treat it as an
+        open bag and read `ok` plus whatever you recognise.
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: string
+      additionalProperties: true
+
+    ConnectionUpdateRequest:
+      type: object
+      title: ConnectionUpdateRequest
+      minProperties: 1
+      properties:
+        displayName:
+          type: [string, 'null']
+          maxLength: 200
+        settings:
+          type: object
+          additionalProperties: true
+
+    # ── contact & window ────────────────────────────────────────────────────
+    Window:
+      type: object
+      title: Window
+      description: |
+        Service-window state. WhatsApp and Instagram close 24 h after the last
+        inbound message; Instagram's human-agent handover extends it to 7 days.
+        Slack and email have no window (`state: "open"`, `expiresAt: null`).
+      required: [state, open, expiresAt, lastInboundAt]
+      properties:
+        state:
+          type: string
+          enum: [open, human_agent, closed]
+        open:
+          type: boolean
+          description: Convenience flag; `true` for `open` and `human_agent`.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        humanAgentExpiresAt:
+          type: [string, 'null']
+          format: date-time
+        lastInboundAt:
+          type: [string, 'null']
+          format: date-time
+
+    Contact:
+      type: object
+      title: Contact
+      required: [id, peerId, name, handle, window]
+      properties:
+        id:
+          type: string
+          example: ct_4d81b6e0f7a2
+        peerId:
+          type: string
+          description: The counterpart's id on that channel. This is what you send `to`.
+          example: '5491155550000'
+        name:
+          type: [string, 'null']
+        handle:
+          type: [string, 'null']
+          description: '@username, when the channel has one.'
+        profile:
+          type: object
+          additionalProperties: true
+        lastInboundAt:
+          type: [string, 'null']
+          format: date-time
+        lastOutboundAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        window:
+          $ref: '#/components/schemas/Window'
+
+    # ── media & messages ────────────────────────────────────────────────────
+    Media:
+      type: object
+      title: Media
+      description: |
+        A reference, not the bytes. Fetch it with `GET /v1/media/{id}` and your API
+        key — `url` is not public.
+      required: [id, kind, url]
+      properties:
+        id:
+          type: string
+          example: med_3a91c7d2e845
+        kind:
+          $ref: '#/components/schemas/MediaKind'
+        mime:
+          type: [string, 'null']
+          example: image/jpeg
+        filename:
+          type: [string, 'null']
+        size:
+          type: [integer, 'null']
+        url:
+          type: string
+          format: uri
+
+    Thread:
+      type: object
+      title: Thread
+      description: Threading context — the email `Message-ID` chain, or the Slack channel/thread.
+      properties:
+        id:
+          type: string
+        subject:
+          type: string
+        inReplyTo:
+          type: string
+        references:
+          type: array
+          items:
+            type: string
+        cc:
+          type: array
+          items:
+            type: string
+        channelId:
+          type: string
+          description: Slack channel.
+        threadTs:
+          type: string
+          description: Slack thread root `ts`.
+      additionalProperties: true
+
+    InboundMessage:
+      type: object
+      title: InboundMessage
+      description: A message from the customer (`inbound`) or written by the team in the native app (`echo`).
+      required: [id, direction, origin, kind, providerMessageId, from, to, text, media, timestamp]
+      properties:
+        id:
+          type: string
+          example: msg_0c74e9a2b1d6
+        direction:
+          type: string
+          enum: [inbound, echo]
+        origin:
+          type: string
+          enum: [customer, business_app, api, backfill]
+        kind:
+          type: string
+          enum: [text, media, reaction, postback, story_reply, story_mention, referral, unsupported, deleted]
+        providerMessageId:
+          type: string
+          description: wamid / mid / Slack `ts` / `Message-ID`. Unique per connection.
+        from:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            name:
+              type: [string, 'null']
+        to:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        text:
+          type: string
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+        thread:
+          oneOf:
+            - $ref: '#/components/schemas/Thread'
+            - type: 'null'
+        extra:
+          type: object
+          description: Channel extras — `replyTo`, `quickReply`, `story`, `referral`.
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+        parts:
+          type: array
+          description: Present when debounce coalesced a burst into one event.
+          items:
+            type: object
+            required: [id, providerMessageId, text, timestamp]
+            properties:
+              id:
+                type: string
+              providerMessageId:
+                type: string
+              text:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+
+    OutboundMessage:
+      type: object
+      title: OutboundMessage
+      description: A message you queued. The send result arrives later as `message.status`.
+      required: [id, connectionId, peerId, kind, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: out_9f2c1a4b7d3e
+        connectionId:
+          type: string
+        peerId:
+          type: string
+        kind:
+          type: string
+          enum: [text, media, template, action, reaction, quick_replies, buttons, generic]
+        status:
+          type: string
+          enum: [QUEUED, SENT, FAILED, CANCELLED]
+        payload:
+          type: object
+          additionalProperties: true
+          description: What you sent, as stored.
+        providerMessageId:
+          type: [string, 'null']
+        error:
+          type: [string, 'null']
+        sentAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    Message:
+      title: Message
+      description: A row of the unified history — inbound, echo or outbound.
+      oneOf:
+        - $ref: '#/components/schemas/InboundMessage'
+        - $ref: '#/components/schemas/OutboundMessage'
+
+    # ── send ────────────────────────────────────────────────────────────────
+    OutboundMediaInput:
+      type: object
+      title: OutboundMedia
+      required: [url, kind]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Publicly reachable URL; Channels fetches and uploads it.
+        kind:
+          $ref: '#/components/schemas/MediaKind'
+        filename:
+          type: string
+          maxLength: 255
+        caption:
+          type: string
+          maxLength: 4096
+        mime:
+          type: string
+          maxLength: 120
+
+    TemplateInput:
+      type: object
+      title: Template
+      description: An approved WhatsApp template — the only way to reopen a closed window.
+      required: [name, language]
+      properties:
+        name:
+          type: string
+        language:
+          type: string
+          example: es_AR
+        components:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    ReactionInput:
+      type: object
+      title: Reaction
+      required: [providerMessageId]
+      properties:
+        providerMessageId:
+          type: string
+        emoji:
+          type: string
+          description: Omit to remove the existing reaction.
+          example: 👍
+
+    QuickReplyInput:
+      type: object
+      title: QuickReply
+      required: [title, payload]
+      properties:
+        title:
+          type: string
+          maxLength: 20
+        payload:
+          type: string
+          maxLength: 1000
+          description: Comes back to you as a `message.postback` event.
+        imageUrl:
+          type: string
+          format: uri
+
+    ButtonInput:
+      type: object
+      title: Button
+      required: [type, title]
+      properties:
+        type:
+          type: string
+          enum: [postback, web_url]
+        title:
+          type: string
+          maxLength: 20
+        payload:
+          type: string
+          description: Required for `postback`.
+        url:
+          type: string
+          format: uri
+          description: Required for `web_url`.
+
+    GenericElementInput:
+      type: object
+      title: GenericElement
+      description: One card of a generic template carousel.
+      required: [title]
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        imageUrl:
+          type: string
+          format: uri
+        defaultActionUrl:
+          type: string
+          format: uri
+        buttons:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/ButtonInput'
+
+    SendOptions:
+      type: object
+      title: SendOptions
+      properties:
+        humanAgent:
+          type: boolean
+          description: Instagram — send under the 7-day human-agent handover. Humans only, not bots.
+        thread:
+          $ref: '#/components/schemas/Thread'
+        fromName:
+          type: string
+          description: Email — display name of the sender.
+          maxLength: 200
+        replyToken:
+          type: string
+          description: Instagram — one-shot token from a comment private reply.
+          maxLength: 120
+        replyTo:
+          type: string
+          description: Provider id of the message being replied to.
+
+    SendMessageRequest:
+      type: object
+      title: SendMessageRequest
+      description: |
+        Exactly one payload kind must be present. Support varies by channel — text
+        and media everywhere, templates only on WhatsApp, quick replies / buttons /
+        generic / ice-breaker postbacks only on Instagram.
+      required: [connectionId, to]
+      properties:
+        connectionId:
+          type: string
+          example: conn_5b1e7c9a2f40
+        to:
+          type: string
+          description: The peer id from the event (`data.message.from.id`).
+          example: '5491155550000'
+        text:
+          type: string
+          maxLength: 20000
+        media:
+          $ref: '#/components/schemas/OutboundMediaInput'
+        template:
+          $ref: '#/components/schemas/TemplateInput'
+        action:
+          type: string
+          enum: [mark_seen, typing_on, typing_off]
+        reaction:
+          $ref: '#/components/schemas/ReactionInput'
+        quickReplies:
+          type: array
+          maxItems: 13
+          items:
+            $ref: '#/components/schemas/QuickReplyInput'
+        buttons:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/ButtonInput'
+        generic:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/GenericElementInput'
+        options:
+          $ref: '#/components/schemas/SendOptions'
+      oneOf:
+        - required: [text]
+        - required: [media]
+        - required: [template]
+        - required: [action]
+        - required: [reaction]
+        - required: [quickReplies]
+        - required: [buttons]
+        - required: [generic]
+      examples:
+        - connectionId: conn_5b1e7c9a2f40
+          to: '5491155550000'
+          text: ¡Gracias por escribir! Ya te ayudo.
+        - connectionId: conn_5b1e7c9a2f40
+          to: '5491155550000'
+          template:
+            name: order_update
+            language: es_AR
+            components:
+              - type: body
+                parameters:
+                  - type: text
+                    text: '#1234'
+
+    ChannelSendMessageRequest:
+      type: object
+      title: ChannelSendMessageRequest
+      description: Same as `SendMessageRequest` minus `connectionId`, which comes from the path.
+      required: [to]
+      properties:
+        to:
+          type: string
+        text:
+          type: string
+          maxLength: 20000
+        media:
+          $ref: '#/components/schemas/OutboundMediaInput'
+        action:
+          type: string
+          enum: [mark_seen, typing_on, typing_off]
+        reaction:
+          $ref: '#/components/schemas/ReactionInput'
+        quickReplies:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuickReplyInput'
+        buttons:
+          type: array
+          items:
+            $ref: '#/components/schemas/ButtonInput'
+        generic:
+          type: array
+          items:
+            $ref: '#/components/schemas/GenericElementInput'
+        options:
+          $ref: '#/components/schemas/SendOptions'
+      oneOf:
+        - required: [text]
+        - required: [media]
+        - required: [action]
+        - required: [reaction]
+        - required: [quickReplies]
+        - required: [buttons]
+        - required: [generic]
+
+    # ── events & routes ─────────────────────────────────────────────────────
+    EventDelivery:
+      type: object
+      title: EventDelivery
+      description: One attempt to deliver an event to your webhook.
+      required: [id, eventType, status, attempts, createdAt]
+      properties:
+        id:
+          type: string
+          description: Also the `webhook-id` header. Dedupe on it.
+          example: dlv_6c2a91f70b34
+        eventType:
+          type: string
+          example: message.received
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        attempts:
+          type: integer
+        connectionId:
+          type: [string, 'null']
+        responseStatus:
+          type: [integer, 'null']
+        error:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: [string, 'null']
+          format: date-time
+        payload:
+          description: The event body, kept for the gateway's retention period (`RETENTION_DAYS`).
+
+    EventReplayRequest:
+      type: object
+      title: EventReplayRequest
+      required: [since]
+      properties:
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        connectionId:
+          type: string
+        type:
+          type: string
+
+    Route:
+      type: object
+      title: Route
+      description: The link between a connection and your project, plus its delivery settings.
+      required: [id, connectionId, active, createdAt]
+      properties:
+        id:
+          type: string
+          example: rt_2c8f04a6b391
+        connectionId:
+          type: string
+        active:
+          type: boolean
+        webhookUrl:
+          type: [string, 'null']
+          format: uri
+          description: Overrides the project webhook URL for this connection.
+        config:
+          type: object
+          properties:
+            debounceSeconds:
+              type: integer
+              minimum: 0
+              maximum: 3600
+            events:
+              type: array
+              description: Event types to deliver. Empty or absent = all of them.
+              items:
+                type: string
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    RouteCreateRequest:
+      type: object
+      title: RouteCreateRequest
+      required: [connectionId]
+      properties:
+        connectionId:
+          type: string
+        debounceSeconds:
+          type: integer
+          minimum: 0
+          maximum: 3600
+          description: Coalesce a burst of inbound messages into one event. `0` disables.
+        webhookUrl:
+          type: [string, 'null']
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+
+    # ── setup links ─────────────────────────────────────────────────────────
+    SetupLinkTheme:
+      type: object
+      title: SetupLinkTheme
+      description: Brand colours for the hosted page, so it looks like your product.
+      properties:
+        primaryColor:
+          type: string
+          example: '#0B5FFF'
+        primaryTextColor:
+          type: string
+        backgroundColor:
+          type: string
+        surfaceColor:
+          type: string
+        textColor:
+          type: string
+        mutedTextColor:
+          type: string
+        borderColor:
+          type: string
+        accentColor:
+          type: string
+        successColor:
+          type: string
+        warningColor:
+          type: string
+        errorColor:
+          type: string
+        logoUrl:
+          type: string
+          format: uri
+      additionalProperties: true
+
+    SetupLink:
+      type: object
+      title: SetupLink
+      required: [id, url, channel, status, setupStatus, expiresAt]
+      properties:
+        id:
+          type: string
+          example: setup_71d3ba9c04e5f2a8
+        url:
+          type: string
+          format: uri
+          description: Hosted page — redirect the customer here.
+          example: https://channels.example.com/connect/instagram/setup_71d3ba9c04e5f2a8
+        channel:
+          $ref: '#/components/schemas/ChannelSlug'
+        status:
+          type: string
+          description: Lifecycle of the link itself.
+          enum: [active, revoked, expired]
+        setupStatus:
+          type: string
+          description: Progress of the connection attempt behind the link.
+          enum: [pending, in_progress, completed, failed]
+        customer:
+          type: object
+          required: [id, ref, name]
+          properties:
+            id:
+              type: string
+            ref:
+              type: [string, 'null']
+            name:
+              type: string
+        returnUrl:
+          type: [string, 'null']
+          format: uri
+        failureUrl:
+          type: [string, 'null']
+          format: uri
+        theme:
+          oneOf:
+            - $ref: '#/components/schemas/SetupLinkTheme'
+            - type: 'null'
+        language:
+          type: [string, 'null']
+          description: BCP-47 tag for the hosted page.
+          example: es
+        reconnectConnectionId:
+          type: [string, 'null']
+        connectionId:
+          type: [string, 'null']
+          description: Set once the attempt succeeds.
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    SetupLinkCreateRequest:
+      type: object
+      title: SetupLinkCreateRequest
+      required: [channel, customer]
+      properties:
+        channel:
+          $ref: '#/components/schemas/ChannelSlug'
+        customer:
+          $ref: '#/components/schemas/CustomerRefInput'
+        returnUrl:
+          type: string
+          format: uri
+          description: Where to send the customer on success.
+        failureUrl:
+          type: string
+          format: uri
+          description: Where to send them on failure. Defaults to `returnUrl`.
+        theme:
+          $ref: '#/components/schemas/SetupLinkTheme'
+        language:
+          type: string
+          example: es
+        reconnectConnectionId:
+          type: string
+          description: |
+            Forces a re-OAuth of exactly this connection. If the customer signs in
+            with a different account the flow fails with `reconnect_mismatch`.
+        options:
+          type: object
+          additionalProperties: true
+          properties:
+            connectionTypes:
+              type: array
+              description: WhatsApp only.
+              items:
+                type: string
+                enum: [dedicated, coexistence]
+
+    ChannelSetupLinkRequest:
+      type: object
+      title: ChannelSetupLinkRequest
+      description: Same as `SetupLinkCreateRequest` minus `channel`, which the path implies.
+      required: [customer]
+      properties:
+        customer:
+          $ref: '#/components/schemas/CustomerRefInput'
+        returnUrl:
+          type: string
+          format: uri
+        failureUrl:
+          type: string
+          format: uri
+        theme:
+          $ref: '#/components/schemas/SetupLinkTheme'
+        language:
+          type: string
+        reconnectConnectionId:
+          type: string
+
+    SetupLinkUpdateRequest:
+      type: object
+      title: SetupLinkUpdateRequest
+      minProperties: 1
+      properties:
+        returnUrl:
+          type: [string, 'null']
+          format: uri
+        failureUrl:
+          type: [string, 'null']
+          format: uri
+        theme:
+          oneOf:
+            - $ref: '#/components/schemas/SetupLinkTheme'
+            - type: 'null'
+        language:
+          type: [string, 'null']
+        expiresAt:
+          type: string
+          format: date-time
+          description: Max 30 days out.
+
+    # ── instagram ───────────────────────────────────────────────────────────
+    InstagramProfile:
+      type: object
+      title: InstagramProfile
+      required: [id]
+      properties:
+        id:
+          type: string
+        username:
+          type: [string, 'null']
+        name:
+          type: [string, 'null']
+        profilePictureUrl:
+          type: [string, 'null']
+          format: uri
+        followersCount:
+          type: [integer, 'null']
+        accountType:
+          type: [string, 'null']
+
+    InstagramComment:
+      type: object
+      title: InstagramComment
+      required: [id, providerCommentId, from, text, kind, receivedAt]
+      properties:
+        id:
+          type: string
+        providerCommentId:
+          type: string
+        mediaId:
+          type: [string, 'null']
+        parentId:
+          type: [string, 'null']
+          description: Set when this is a reply to another comment.
+        from:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            username:
+              type: [string, 'null']
+        text:
+          type: string
+        kind:
+          type: string
+          enum: [comment, mention, live_comment]
+        hidden:
+          type: boolean
+        receivedAt:
+          type: string
+          format: date-time
+
+    IceBreakersConfig:
+      type: object
+      title: IceBreakersConfig
+      required: [iceBreakers]
+      properties:
+        locale:
+          type: string
+          description: BCP-47 locale; `default` covers everything else.
+          example: default
+        iceBreakers:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            required: [question, payload]
+            properties:
+              question:
+                type: string
+                maxLength: 80
+              payload:
+                type: string
+                description: Comes back as a `message.postback` event.
+
+    PersistentMenuConfig:
+      type: object
+      title: PersistentMenuConfig
+      required: [callToActions]
+      properties:
+        locale:
+          type: string
+        composerInputDisabled:
+          type: boolean
+        callToActions:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [type, title]
+            properties:
+              type:
+                type: string
+                enum: [postback, web_url]
+              title:
+                type: string
+                maxLength: 30
+              payload:
+                type: string
+              url:
+                type: string
+                format: uri
+
+    # ── whatsapp ────────────────────────────────────────────────────────────
+    WhatsAppTemplate:
+      type: object
+      title: WhatsAppTemplate
+      required: [name, language, category, components]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        language:
+          type: string
+        category:
+          type: string
+          enum: [UTILITY, MARKETING, AUTHENTICATION]
+        status:
+          type: string
+          description: Meta's approval status.
+          example: APPROVED
+        components:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    WhatsAppTemplateExample:
+      type: object
+      title: WhatsAppTemplateExample
+      required: [key, title, payload]
+      properties:
+        key:
+          type: string
+          example: order_update
+        title:
+          type: string
+        description:
+          type: string
+        payload:
+          type: object
+          required: [name, category, language, components]
+          properties:
+            name:
+              type: string
+            category:
+              type: string
+              enum: [UTILITY, MARKETING, AUTHENTICATION]
+            language:
+              type: string
+            parameter_format:
+              type: string
+              enum: [POSITIONAL, NAMED]
+            components:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+
+    WhatsAppTemplateCreateRequest:
+      type: object
+      title: WhatsAppTemplateCreateRequest
+      description: Either an `exampleKey` from the catalog, or a full `payload`.
+      properties:
+        exampleKey:
+          type: string
+        payload:
+          type: object
+          required: [name, category, language, components]
+          properties:
+            name:
+              type: string
+            category:
+              type: string
+              enum: [UTILITY, MARKETING, AUTHENTICATION]
+            language:
+              type: string
+            parameter_format:
+              type: string
+              enum: [POSITIONAL, NAMED]
+            components:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+      oneOf:
+        - required: [exampleKey]
+        - required: [payload]
+
+    EvolutionQr:
+      type: object
+      title: EvolutionQr
+      required: [qrcode, status]
+      properties:
+        qrcode:
+          type: [string, 'null']
+          description: Data-URL PNG. `null` once the session is paired.
+        pairingCode:
+          type: [string, 'null']
+          description: 8-character pairing code, when the provider offers one.
+        status:
+          $ref: '#/components/schemas/ConnectionStatus'
+
+    # ── slack ───────────────────────────────────────────────────────────────
+    SlackChannel:
+      type: object
+      title: SlackChannel
+      required: [id, name, isPrivate]
+      properties:
+        id:
+          type: string
+          example: C01ABC2DEF3
+        name:
+          type: string
+          example: soporte
+        isPrivate:
+          type: boolean
+        isMember:
+          type: boolean
+          description: Whether the installed app is in the channel.
+        topic:
+          type: [string, 'null']

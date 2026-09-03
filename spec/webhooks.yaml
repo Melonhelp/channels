@@ -1,0 +1,1174 @@
+openapi: 3.1.0
+
+info:
+  title: Melonhelp Channels Webhooks
+  version: '1.0.0'
+  summary: Events Channels sends to your server (Standard Webhooks).
+  description: |
+    Channels delivers every conversation event to the `webhookUrl` of your project
+    (or to a per-route override) as a signed `POST`. This document describes the
+    envelope, the headers, the signature and the `data` payload of every event
+    type in the `v1` catalog.
+
+    Verify with [`@melonhelp/channels-webhooks`](https://www.npmjs.com/package/@melonhelp/channels-webhooks)
+    (Node, zero dependencies) or `melonhelp_channels.verify_webhook` (Python).
+
+    ## Headers
+
+    ```
+    POST {webhookUrl}
+    Content-Type: application/json
+    webhook-id: dlv_6c2a91f70b34
+    webhook-timestamp: 1725300000
+    webhook-signature: v1,<base64 hmac_sha256(secret_bytes, "{id}.{timestamp}.{body}")>
+    webhook-version: v1
+    X-Channels-Event: message.received
+    ```
+
+    `webhook-id` is the idempotency key — process each id exactly once.
+    `X-Channels-Event` mirrors `body.type` so routers can dispatch without parsing.
+
+    ## Signature
+
+    [Standard Webhooks](https://www.standardwebhooks.com). The secret is
+    `whsec_<base64>`; sign with the **decoded** bytes, over the exact string
+    `{webhook-id}.{webhook-timestamp}.{raw body}`. Never re-serialize the body
+    before verifying — `JSON.stringify(JSON.parse(x))` is not byte-identical to `x`.
+
+    Reject the delivery when `|now − webhook-timestamp| > 300` seconds. During
+    key rotation the header can carry several space-separated signatures
+    (`v1,<b64> v1,<b64>`); one match is enough.
+
+    ### Legacy header (v1 only)
+
+    Through all of `v1`, Channels also sends the previous contract's headers in
+    parallel:
+
+    ```
+    X-Channels-Delivery: dlv_6c2a91f70b34
+    X-Channels-Signature: t=1725300000,v1=<hex hmac_sha256(secret_string, "{t}.{body}")>
+    ```
+
+    Note the differences: the key is the **secret string verbatim** (`whsec_`
+    prefix included, not decoded), the signed content has no id, and the digest is
+    hex. Both headers are removed in `v2`; new integrations should verify the
+    Standard Webhooks pair.
+
+    ## Retries and auto-pause
+
+    A `2xx` marks the event delivered. `410` stops the retries without recording a
+    failure — use it for connections you deleted on your side. Anything else is
+    retried immediately and then with exponential backoff, `min(2^n × 5s, 6h)`, up
+    to 14 attempts (~3 days).
+
+    Ten consecutive failures, or more than 85 % failures over 15 minutes with at
+    least 40 deliveries, pause the webhook: new events stay `PENDING` and you get a
+    `webhook.paused` notice by email and in the console. Resume with
+    `POST /v1/webhook/resume`, and the queue drains.
+
+    ## Ordering and idempotency
+
+    Deliveries are not strictly ordered — retries and replays interleave. Dedupe
+    on `webhook-id`, or on `data.message.providerMessageId` if you would rather
+    dedupe per message. `POST /v1/events/replay` re-sends events with the same
+    ids, so a receiver that dedupes correctly can replay freely.
+
+    ## Filtering
+
+    `POST /v1/routes` accepts `events: string[]` per connection (empty = all).
+    Meta cannot filter per account; Channels can.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+
+servers:
+  - url: https://your-app.example.com
+    description: Your endpoint. Channels is the client here.
+
+webhooks:
+  message.received:
+    post:
+      summary: A message arrived from the customer
+      description: The bread and butter — a DM, a WhatsApp message, a Slack message or an email.
+      operationId: onMessageReceived
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+        - $ref: '#/components/parameters/LegacyDelivery'
+        - $ref: '#/components/parameters/LegacySignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageReceivedEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+        '410':
+          $ref: '#/components/responses/Gone'
+
+  message.echo:
+    post:
+      summary: The team wrote from the native app
+      description: |
+        Someone answered from WhatsApp Web or the Instagram app instead of your
+        product. Same shape as `message.received`, with `message.direction: "echo"`
+        and `message.origin: "business_app"` — mirror it into your UI so the agent
+        sees a complete thread.
+      operationId: onMessageEcho
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageEchoEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  message.reaction:
+    post:
+      summary: A reaction was added or removed
+      operationId: onMessageReaction
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageReactionEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  message.read:
+    post:
+      summary: The customer read a message you sent
+      operationId: onMessageRead
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageReadEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  message.postback:
+    post:
+      summary: A quick reply, button, ice breaker or menu item was tapped
+      description: Carries the `payload` you set when you sent the quick reply or configured the menu.
+      operationId: onMessagePostback
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessagePostbackEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  message.status:
+    post:
+      summary: An outbound message was sent or failed
+      description: |
+        The asynchronous result of `POST /v1/messages`. Match it to your message
+        through `delivery.outboundMessageId` (the `out_…` id you got back).
+      operationId: onMessageStatus
+      tags: [Messages]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageStatusEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  comment.received:
+    post:
+      summary: A comment or mention on Instagram media
+      description: |
+        Reply publicly with `POST /v1/instagram/accounts/{id}/comments/{commentId}/reply`,
+        or open a DM with `.../private-reply` — Meta allows exactly one private
+        reply per comment, within 7 days.
+      operationId: onCommentReceived
+      tags: [Instagram]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentReceivedEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  conversation.window_expiring:
+    post:
+      summary: The service window is about to close
+      description: |
+        Emitted about 2 hours before the 24 h window closes (configurable per
+        route). Your last chance to answer without a template.
+      operationId: onWindowExpiring
+      tags: [Conversations]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationWindowExpiringEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  conversation.window_closed:
+    post:
+      summary: The service window closed
+      description: From now on `POST /v1/messages` answers `422 window_expired` for text and media.
+      operationId: onWindowClosed
+      tags: [Conversations]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationWindowClosedEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  connection.updated:
+    post:
+      summary: A connection changed status
+      operationId: onConnectionUpdated
+      tags: [Connections]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionUpdatedEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  connection.token_expiring:
+    post:
+      summary: The provider token expires soon
+      description: |
+        Sent 7 days out. Instagram tokens last 60 days — ask the customer to
+        reconnect with a setup link carrying `reconnectConnectionId`, which forces
+        a re-OAuth of exactly that account.
+      operationId: onTokenExpiring
+      tags: [Connections]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionTokenExpiringEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  connection.token_expired:
+    post:
+      summary: The provider token expired
+      description: The connection stops sending and receiving until it is reconnected.
+      operationId: onTokenExpired
+      tags: [Connections]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionTokenExpiredEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  setup.completed:
+    post:
+      summary: A customer finished a setup link
+      description: |
+        One of the three ways to learn about a new connection, and the reliable
+        one: the redirect can be lost if the customer closes the tab, and polling
+        `GET /v1/setup-links/{id}` costs requests.
+      operationId: onSetupCompleted
+      tags: [Setup]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupCompletedEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+  ping:
+    post:
+      summary: Test event
+      description: Sent by `POST /v1/webhook/test`. `data` is an empty object.
+      operationId: onPing
+      tags: [Test]
+      parameters:
+        - $ref: '#/components/parameters/WebhookId'
+        - $ref: '#/components/parameters/WebhookTimestamp'
+        - $ref: '#/components/parameters/WebhookSignature'
+        - $ref: '#/components/parameters/WebhookVersion'
+        - $ref: '#/components/parameters/ChannelsEvent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PingEvent'
+      responses:
+        '200':
+          $ref: '#/components/responses/Acknowledged'
+
+paths: {}
+
+components:
+  parameters:
+    WebhookId:
+      name: webhook-id
+      in: header
+      required: true
+      description: Delivery id (`dlv_…`). **The idempotency key** — process it once.
+      schema:
+        type: string
+      example: dlv_6c2a91f70b34
+    WebhookTimestamp:
+      name: webhook-timestamp
+      in: header
+      required: true
+      description: Unix seconds. Reject if more than 300 s away from now.
+      schema:
+        type: string
+      example: '1725300000'
+    WebhookSignature:
+      name: webhook-signature
+      in: header
+      required: true
+      description: |
+        Space-separated list of `v1,<base64>` signatures. One match is enough
+        (several appear during secret rotation).
+      schema:
+        type: string
+      example: v1,g0Ck0kAaOZm3S9OwTNU3sUYCd4V3Nq7hK1kQ4YOh8xg=
+    WebhookVersion:
+      name: webhook-version
+      in: header
+      required: true
+      description: Payload contract version.
+      schema:
+        type: string
+        const: v1
+    ChannelsEvent:
+      name: X-Channels-Event
+      in: header
+      required: true
+      description: Mirrors `body.type`, so routers can dispatch without parsing.
+      schema:
+        type: string
+      example: message.received
+    LegacyDelivery:
+      name: X-Channels-Delivery
+      in: header
+      required: false
+      deprecated: true
+      description: Legacy alias of `webhook-id`. Removed in v2.
+      schema:
+        type: string
+    LegacySignature:
+      name: X-Channels-Signature
+      in: header
+      required: false
+      deprecated: true
+      description: |
+        Legacy signature, `t=<unix>,v1=<hex>`, HMAC over `{t}.{body}` using the
+        secret **string** verbatim. Removed in v2.
+      schema:
+        type: string
+      example: t=1725300000,v1=6f1c0b7a9e3d5f2c8b4a1d0e7f3c9b5a2d8e6f4c1b0a9d7e5f3c1b8a6d4e2f0c
+
+  responses:
+    Acknowledged:
+      description: |
+        Any `2xx` marks the event delivered. Answer fast — do the work
+        asynchronously — because a timeout counts as a failure and triggers a retry.
+    Gone:
+      description: |
+        Stop retrying this delivery without recording a failure. Use it for
+        connections you have deleted on your side.
+
+  schemas:
+    # ── envelope ────────────────────────────────────────────────────────────
+    EventEnvelope:
+      type: object
+      title: EventEnvelope
+      description: Every delivery has this shape; `data` depends on `type`.
+      required: [id, type, timestamp, version, data]
+      properties:
+        id:
+          type: string
+          description: Same value as the `webhook-id` header.
+          example: dlv_6c2a91f70b34
+        type:
+          $ref: '#/components/schemas/EventType'
+        timestamp:
+          type: string
+          format: date-time
+          description: When the event happened (not when it was delivered).
+        version:
+          type: string
+          const: v1
+        data:
+          type: object
+
+    EventType:
+      type: string
+      title: EventType
+      enum:
+        - message.received
+        - message.echo
+        - message.reaction
+        - message.read
+        - message.postback
+        - message.status
+        - comment.received
+        - conversation.window_expiring
+        - conversation.window_closed
+        - connection.updated
+        - connection.token_expiring
+        - connection.token_expired
+        - setup.completed
+        - ping
+
+    # ── pieces shared by every `data` ───────────────────────────────────────
+    EventConnection:
+      type: object
+      title: EventConnection
+      description: Which connected account this event belongs to. Use `id` to reply.
+      required: [id, channel, provider, externalId, displayName, status]
+      properties:
+        id:
+          type: string
+          example: conn_5b1e7c9a2f40
+        channel:
+          type: string
+          enum: [whatsapp, instagram, slack, email]
+        provider:
+          type: string
+          enum: [KAPSO, EVOLUTION, INSTAGRAM, SLACK, RESEND]
+        externalId:
+          type: string
+        displayName:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, DISCONNECTED, ERROR, REVOKED]
+
+    EventCustomer:
+      type: object
+      title: EventCustomer
+      description: Which of your tenants owns the connection. `ref` is your `external_customer_id`.
+      required: [id, ref, name]
+      properties:
+        id:
+          type: string
+          example: ten_8a37f5b1c920
+        ref:
+          type: [string, 'null']
+          example: workspace_42
+        name:
+          type: string
+
+    EventContact:
+      type: object
+      title: EventContact
+      required: [id, peerId, name, handle]
+      properties:
+        id:
+          type: string
+          example: ct_4d81b6e0f7a2
+        peerId:
+          type: string
+          description: Send your reply `to` this.
+        name:
+          type: [string, 'null']
+        handle:
+          type: [string, 'null']
+
+    Window:
+      type: object
+      title: Window
+      required: [state, open, expiresAt, lastInboundAt]
+      properties:
+        state:
+          type: string
+          enum: [open, human_agent, closed]
+        open:
+          type: boolean
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        humanAgentExpiresAt:
+          type: [string, 'null']
+          format: date-time
+        lastInboundAt:
+          type: [string, 'null']
+          format: date-time
+
+    Media:
+      type: object
+      title: Media
+      description: A reference. Fetch the bytes with `GET /v1/media/{id}` and your API key.
+      required: [id, kind, url]
+      properties:
+        id:
+          type: string
+          example: med_3a91c7d2e845
+        kind:
+          type: string
+          enum: [image, video, audio, document, sticker, file]
+        mime:
+          type: [string, 'null']
+        filename:
+          type: [string, 'null']
+        size:
+          type: [integer, 'null']
+        url:
+          type: string
+          format: uri
+
+    Thread:
+      type: object
+      title: Thread
+      description: Email `Message-ID` chain, or Slack channel/thread.
+      properties:
+        id:
+          type: string
+        subject:
+          type: string
+        inReplyTo:
+          type: string
+        references:
+          type: array
+          items:
+            type: string
+        cc:
+          type: array
+          items:
+            type: string
+        channelId:
+          type: string
+        threadTs:
+          type: string
+      additionalProperties: true
+
+    EventMessage:
+      type: object
+      title: EventMessage
+      required: [id, direction, origin, kind, providerMessageId, from, to, text, media, timestamp]
+      properties:
+        id:
+          type: string
+          example: msg_0c74e9a2b1d6
+        direction:
+          type: string
+          enum: [inbound, echo]
+        origin:
+          type: string
+          enum: [customer, business_app, api, backfill]
+        kind:
+          type: string
+          enum: [text, media, reaction, postback, story_reply, story_mention, referral, unsupported, deleted]
+        providerMessageId:
+          type: string
+          description: wamid / mid / Slack `ts` / `Message-ID`. Unique per connection.
+        from:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            name:
+              type: [string, 'null']
+        to:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        text:
+          type: string
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+        thread:
+          oneOf:
+            - $ref: '#/components/schemas/Thread'
+            - type: 'null'
+        extra:
+          type: object
+          description: Channel extras — `replyTo`, `quickReply`, `story`, `referral`.
+          additionalProperties: true
+        timestamp:
+          type: string
+          format: date-time
+        parts:
+          type: array
+          description: |
+            Present when a route's `debounceSeconds` coalesced a burst: `text` is
+            the parts joined with newlines, and each original message is here.
+          items:
+            type: object
+            required: [id, providerMessageId, text, timestamp]
+            properties:
+              id:
+                type: string
+              providerMessageId:
+                type: string
+              text:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+
+    EventDataBase:
+      type: object
+      title: EventDataBase
+      description: Present in the `data` of every event.
+      required: [connection, customer]
+      properties:
+        connection:
+          $ref: '#/components/schemas/EventConnection'
+        customer:
+          $ref: '#/components/schemas/EventCustomer'
+
+    # ── per-event data ──────────────────────────────────────────────────────
+    MessageReceivedData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [contact, message, window]
+          properties:
+            contact:
+              $ref: '#/components/schemas/EventContact'
+            message:
+              $ref: '#/components/schemas/EventMessage'
+            window:
+              $ref: '#/components/schemas/Window'
+
+    MessageReactionData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [contact, reaction]
+          properties:
+            contact:
+              $ref: '#/components/schemas/EventContact'
+            reaction:
+              type: object
+              required: [providerMessageId, action]
+              properties:
+                messageId:
+                  type: [string, 'null']
+                  description: Our `msg_…` id, when we have the original message.
+                providerMessageId:
+                  type: string
+                action:
+                  type: string
+                  enum: [react, unreact]
+                emoji:
+                  type: [string, 'null']
+
+    MessageReadData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [contact, read]
+          properties:
+            contact:
+              $ref: '#/components/schemas/EventContact'
+            read:
+              type: object
+              required: [providerMessageId, at]
+              properties:
+                providerMessageId:
+                  type: string
+                at:
+                  type: string
+                  format: date-time
+
+    MessagePostbackData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [contact, postback]
+          properties:
+            contact:
+              $ref: '#/components/schemas/EventContact'
+            postback:
+              type: object
+              required: [payload, providerMessageId]
+              properties:
+                title:
+                  type: [string, 'null']
+                  description: The label the customer saw.
+                payload:
+                  type: string
+                  description: The value you configured.
+                providerMessageId:
+                  type: string
+
+    MessageStatusData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [delivery]
+          properties:
+            delivery:
+              type: object
+              required: [outboundMessageId, status]
+              properties:
+                outboundMessageId:
+                  type: string
+                  description: The `out_…` id returned by `POST /v1/messages`.
+                providerMessageId:
+                  type: string
+                status:
+                  type: string
+                  enum: [sent, failed]
+                error:
+                  type: string
+
+    CommentReceivedData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [comment]
+          properties:
+            comment:
+              type: object
+              required: [id, providerCommentId, from, text, kind, receivedAt]
+              properties:
+                id:
+                  type: string
+                providerCommentId:
+                  type: string
+                mediaId:
+                  type: [string, 'null']
+                parentId:
+                  type: [string, 'null']
+                from:
+                  type: object
+                  required: [id]
+                  properties:
+                    id:
+                      type: string
+                    username:
+                      type: [string, 'null']
+                text:
+                  type: string
+                kind:
+                  type: string
+                  enum: [comment, mention, live_comment]
+                receivedAt:
+                  type: string
+                  format: date-time
+
+    ConversationWindowData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [contact, window]
+          properties:
+            contact:
+              $ref: '#/components/schemas/EventContact'
+            window:
+              $ref: '#/components/schemas/Window'
+
+    ConnectionUpdatedData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [change]
+          properties:
+            change:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                previous:
+                  type: string
+                reason:
+                  type: string
+
+    ConnectionTokenExpiringData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: object
+              required: [expiresAt, daysLeft]
+              properties:
+                expiresAt:
+                  type: string
+                  format: date-time
+                daysLeft:
+                  type: integer
+
+    ConnectionTokenExpiredData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: object
+              required: [expiredAt]
+              properties:
+                expiredAt:
+                  type: string
+                  format: date-time
+
+    SetupCompletedData:
+      allOf:
+        - $ref: '#/components/schemas/EventDataBase'
+        - type: object
+          required: [setupLink]
+          properties:
+            setupLink:
+              type: object
+              required: [id, status, setupStatus]
+              properties:
+                id:
+                  type: string
+                status:
+                  type: string
+                  enum: [active, revoked, expired]
+                setupStatus:
+                  type: string
+                  enum: [pending, in_progress, completed, failed]
+
+    # ── per-event envelopes ─────────────────────────────────────────────────
+    MessageReceivedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.received
+            data:
+              $ref: '#/components/schemas/MessageReceivedData'
+      examples:
+        - id: dlv_6c2a91f70b34
+          type: message.received
+          timestamp: '2026-09-03T12:00:00.000Z'
+          version: v1
+          data:
+            connection:
+              id: conn_5b1e7c9a2f40
+              channel: instagram
+              provider: INSTAGRAM
+              externalId: '17841400000000000'
+              displayName: acme.oficial
+              status: ACTIVE
+            customer:
+              id: ten_8a37f5b1c920
+              ref: workspace_42
+              name: Acme SRL
+            contact:
+              id: ct_4d81b6e0f7a2
+              peerId: '7148923014567890'
+              name: Ada Lovelace
+              handle: ada.lovelace
+            message:
+              id: msg_0c74e9a2b1d6
+              direction: inbound
+              origin: customer
+              kind: text
+              providerMessageId: aWdfZG1fMTo...
+              from:
+                id: '7148923014567890'
+                name: Ada Lovelace
+              to:
+                id: '17841400000000000'
+              text: ¿Hacen envíos a Córdoba?
+              media: []
+              thread: null
+              timestamp: '2026-09-03T12:00:00.000Z'
+            window:
+              state: open
+              open: true
+              expiresAt: '2026-09-04T12:00:00.000Z'
+              lastInboundAt: '2026-09-03T12:00:00.000Z'
+
+    MessageEchoEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.echo
+            data:
+              $ref: '#/components/schemas/MessageReceivedData'
+
+    MessageReactionEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.reaction
+            data:
+              $ref: '#/components/schemas/MessageReactionData'
+
+    MessageReadEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.read
+            data:
+              $ref: '#/components/schemas/MessageReadData'
+
+    MessagePostbackEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.postback
+            data:
+              $ref: '#/components/schemas/MessagePostbackData'
+
+    MessageStatusEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: message.status
+            data:
+              $ref: '#/components/schemas/MessageStatusData'
+      examples:
+        - id: dlv_1f80cb37d5e2
+          type: message.status
+          timestamp: '2026-09-03T12:00:03.100Z'
+          version: v1
+          data:
+            connection:
+              id: conn_5b1e7c9a2f40
+              channel: whatsapp
+              provider: KAPSO
+              externalId: '552199990000'
+              displayName: Acme Soporte
+              status: ACTIVE
+            customer:
+              id: ten_8a37f5b1c920
+              ref: workspace_42
+              name: Acme SRL
+            delivery:
+              outboundMessageId: out_9f2c1a4b7d3e
+              providerMessageId: wamid.HBgL...
+              status: sent
+
+    CommentReceivedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: comment.received
+            data:
+              $ref: '#/components/schemas/CommentReceivedData'
+
+    ConversationWindowExpiringEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: conversation.window_expiring
+            data:
+              $ref: '#/components/schemas/ConversationWindowData'
+
+    ConversationWindowClosedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: conversation.window_closed
+            data:
+              $ref: '#/components/schemas/ConversationWindowData'
+
+    ConnectionUpdatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: connection.updated
+            data:
+              $ref: '#/components/schemas/ConnectionUpdatedData'
+
+    ConnectionTokenExpiringEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: connection.token_expiring
+            data:
+              $ref: '#/components/schemas/ConnectionTokenExpiringData'
+
+    ConnectionTokenExpiredEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: connection.token_expired
+            data:
+              $ref: '#/components/schemas/ConnectionTokenExpiredData'
+
+    SetupCompletedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: setup.completed
+            data:
+              $ref: '#/components/schemas/SetupCompletedData'
+
+    PingEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            type:
+              const: ping
+            data:
+              type: object
+              description: Always empty.
+      examples:
+        - id: dlv_0a1b2c3d4e5f
+          type: ping
+          timestamp: '2026-09-03T12:00:00.000Z'
+          version: v1
+          data: {}
+
+    ChannelsWebhookEvent:
+      title: ChannelsWebhookEvent
+      description: Any `v1` event. Discriminate on `type`.
+      oneOf:
+        - $ref: '#/components/schemas/MessageReceivedEvent'
+        - $ref: '#/components/schemas/MessageEchoEvent'
+        - $ref: '#/components/schemas/MessageReactionEvent'
+        - $ref: '#/components/schemas/MessageReadEvent'
+        - $ref: '#/components/schemas/MessagePostbackEvent'
+        - $ref: '#/components/schemas/MessageStatusEvent'
+        - $ref: '#/components/schemas/CommentReceivedEvent'
+        - $ref: '#/components/schemas/ConversationWindowExpiringEvent'
+        - $ref: '#/components/schemas/ConversationWindowClosedEvent'
+        - $ref: '#/components/schemas/ConnectionUpdatedEvent'
+        - $ref: '#/components/schemas/ConnectionTokenExpiringEvent'
+        - $ref: '#/components/schemas/ConnectionTokenExpiredEvent'
+        - $ref: '#/components/schemas/SetupCompletedEvent'
+        - $ref: '#/components/schemas/PingEvent'
