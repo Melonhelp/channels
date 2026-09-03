@@ -1,0 +1,57 @@
+# Melonhelp Channels
+
+> Open-source messaging channels gateway. WhatsApp, Instagram DMs, Slack and email behind one
+> API and one webhook: normalized events, signed deliveries with retries and replay, hosted
+> onboarding so your customers connect their own accounts, and the 24h messaging window handled
+> as a first-class primitive. Apache 2.0, self-hostable with `docker compose up`.
+
+Key facts an agent should know before writing code against it:
+
+- Auth is `Authorization: Bearer chk_<prefix>_<secret>`, one key per project. Never put that key
+  in a browser.
+- Webhooks follow the Standard Webhooks spec: `webhook-id`, `webhook-timestamp`,
+  `webhook-signature: v1,<base64>`, envelope `{ id, type, timestamp, version, data }`.
+  `webhook-id` (`dlv_…`) is the idempotency key. Verify against the RAW body.
+- Sending is `POST /v1/messages` → `202 { id, status: "QUEUED" }`. The real outcome arrives
+  later as a `message.status` event. `422 window_expired` means the 24h window closed.
+- Connecting an account is a **setup link**: `POST /v1/setup-links` returns a hosted URL the
+  customer opens. Result comes back as `?channels=connected|failed&…` on the return URL, and as
+  a `setup.completed` webhook (the webhook is the source of truth).
+- Channels: `whatsapp`, `instagram`, `slack`, `email`. Ids are prefixed:
+  `conn_` connection, `ct_` contact, `msg_` inbound, `out_` outbound, `dlv_` delivery,
+  `setup_` setup link, `ten_` customer, `sub_` project.
+
+## Start here
+
+- [README](https://github.com/melonhelp/channels/blob/main/README.md): What the product is, the architecture diagram, the channel support matrix, what each platform asks you to bring.
+- [Quickstart](https://github.com/melonhelp/channels/blob/main/docs/QUICKSTART.md): Local setup, first setup link, first reply, troubleshooting table.
+- [SKILL.md](https://github.com/melonhelp/channels/blob/main/SKILL.md): Condensed imperative instructions for coding agents — the fastest correct path.
+
+## Integrating
+
+- [Integration guide](https://github.com/melonhelp/channels/blob/main/docs/INTEGRATION.md): Webhook envelope and headers, signature verification in Node/Python/Go, event catalog, idempotency, replying, windows, setup links and failure slugs, routes and debounce, media, retries and replay, error codes.
+- [Contract v1](https://github.com/melonhelp/channels/blob/main/docs/CONTRACT.md): Normative API surface, event catalog and retention (Spanish). Source of truth when docs disagree.
+- [Instagram guide](https://github.com/melonhelp/channels/blob/main/docs/INSTAGRAM_API.md): Instagram-specific behaviour — setup links, echoes, media, 24h and human-agent windows, comments and private replies, token refresh, rate limits, endpoint reference, curl walkthrough.
+
+## Packages
+
+- [@melonhelp/channels-sdk](https://github.com/melonhelp/channels/tree/main/packages/sdk): Typed TypeScript client. `new Channels({ apiKey })`, then `setupLinks`, `customers`, `connections`, `contacts`, `messages`, `media`, `events`, `routes`, `webhook`.
+- [@melonhelp/channels-webhooks](https://github.com/melonhelp/channels/tree/main/packages/webhooks): Zero-dependency verifier. `verifyWebhook({ secret, headers, body })`, plus `express(secret)`, `next(secret)` and `fetchHandler(secret, handler)`. Runs on Node, Bun, Deno and Workers.
+- [@melonhelp/channels-react](https://github.com/melonhelp/channels/tree/main/packages/react): `<ConnectButton>`, `<ConnectionCard>`, `<WindowBadge>`, `<ChannelIcon>`, `useChannelsReturn()`, `useSetupLinkStatus()`. The API key stays server-side.
+- [@melonhelp/channels-cli](https://github.com/melonhelp/channels/tree/main/packages/cli): `channels login`, `setup-links create`, `listen --forward-to` (no tunnel needed), `trigger`, `messages send`, `connections`, `events replay`, `webhook test`.
+- [@melonhelp/channels-mcp](https://github.com/melonhelp/channels/tree/main/packages/mcp): MCP server exposing connections, messages and docs to agents.
+
+## Examples
+
+- [Next.js app](https://github.com/melonhelp/channels/tree/main/examples/next-app): App Router — server action creates the setup link, `<ConnectButton>` starts the flow, a route handler verifies the webhook and auto-replies.
+- [Express webhook](https://github.com/melonhelp/channels/tree/main/examples/express-webhook): Raw-body verification middleware, fast ack, auto-reply, `window_expired` handling.
+- [FastAPI webhook](https://github.com/melonhelp/channels/tree/main/examples/python-fastapi): Python verification (stdlib fallback included) and replying with httpx.
+
+## Operating it
+
+- [Self-hosting](https://github.com/melonhelp/channels/blob/main/docs/SELF_HOSTING.md): Docker and bare-Node installs, environment variables, per-provider setup including the Meta App Review reality and the Slack Marketplace rate-limit caveat, backups, upgrades.
+
+## Optional
+
+- [Contributing](https://github.com/melonhelp/channels/blob/main/CONTRIBUTING.md): Repository layout, development loop, adding a channel provider.
+- [Security policy](https://github.com/melonhelp/channels/blob/main/SECURITY.md): Reporting vulnerabilities — security@melonhelp.com.
