@@ -1,0 +1,50 @@
+{
+  "name": "@melonhelp/channels-mcp",
+  "version": "0.1.0",
+  "description": "Model Context Protocol server for Melonhelp Channels — lets agents inspect connections, send messages and read the docs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": [
+    "melonhelp",
+    "channels",
+    "mcp",
+    "model-context-protocol",
+    "whatsapp",
+    "instagram"
+  ],
+  "homepage": "https://github.com/melonhelp/channels#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/melonhelp/channels.git",
+    "directory": "packages/mcp"
+  },
+  "bin": {
+    "channels-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "bundle:docs": "node scripts/bundle-docs.mjs",
+    "prebuild": "node scripts/bundle-docs.mjs",
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/bundle-docs.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.6",
+    "tsup": "^8.4.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}
