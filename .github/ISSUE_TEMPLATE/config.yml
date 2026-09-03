@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/melonhelp/channels/discussions
+    about: Ask anything about integrating, self-hosting or the roadmap. Spanish welcome.
+  - name: Security vulnerability
+    url: https://github.com/melonhelp/channels/blob/main/SECURITY.md
+    about: Do not open an issue — email security@melonhelp.com.
+  - name: Documentation
+    url: https://github.com/melonhelp/channels/blob/main/docs/INTEGRATION.md
+    about: Webhook envelope, event catalog, windows, setup links and error codes.
