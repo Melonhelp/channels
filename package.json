@@ -1,0 +1,22 @@
+{
+  "name": "melonhelp-channels",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Melonhelp Channels, an open-source messaging channels gateway (WhatsApp, Instagram, Slack, Email).",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@9.15.9",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "pnpm --filter @melonhelp/channels-gateway dev",
+    "dev:console": "pnpm --filter @melonhelp/channels-console dev",
+    "build": "pnpm -r --filter './packages/*' build && pnpm -r --filter './apps/*' build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "docs:check": "node scripts/check-docs-links.mjs",
+    "spec:lint": "npx --yes @redocly/cli@latest lint --config spec/redocly.yaml",
+    "spec:preview": "npx --yes @redocly/cli@latest preview-docs --config spec/redocly.yaml channels@v1",
+    "e2e": "pnpm --filter @melonhelp/channels-gateway e2e",
+    "db:push": "pnpm --filter @melonhelp/channels-gateway db:push",
+    "db:seed": "pnpm --filter @melonhelp/channels-gateway db:seed"
+  }
+}
