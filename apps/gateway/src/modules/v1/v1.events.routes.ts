@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
-import { replayDeliveries } from '../../jobs/handlers/deliver.handler';
+import { buildEnvelope, replayDeliveries } from '../../jobs/handlers/deliver.handler';
 import { subscriberOf } from '../../middleware/service-auth';
 import { AppError } from '../../shared/errors';
 import { pagination, queryString, wrap } from '../../shared/http';
@@ -53,14 +53,25 @@ export function v1EventsRoutes(): Router {
 
       const last = deliveries.length === limit ? deliveries[deliveries.length - 1] : undefined;
       res.json({
+        // `payload` es el envelope EXACTO que se entregó (Standard Webhooks).
         events: deliveries.map((d) => ({
           id: d.id,
           eventType: d.eventType,
           status: d.status,
           attempts: d.attempts,
+          version: d.version,
+          lastError: d.lastError,
+          responseStatus: d.responseStatus,
+          nextRetryAt: d.nextRetryAt,
           createdAt: d.createdAt,
           deliveredAt: d.deliveredAt,
-          payload: d.payload,
+          payload: buildEnvelope({
+            id: d.id,
+            eventType: d.eventType,
+            payload: d.payload,
+            version: d.version,
+            createdAt: d.createdAt,
+          }),
         })),
         nextCursor: last ? last.id : null,
       });

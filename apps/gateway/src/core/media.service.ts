@@ -12,6 +12,7 @@ import { AppError } from '../shared/errors';
 import { logger } from '../shared/logger';
 import { prisma } from '../shared/prisma';
 
+import { readStoredMedia } from './media-store';
 import { findProvider, type FetchedMedia } from './providers/registry';
 
 export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
@@ -74,6 +75,13 @@ export async function fetchMedia(mediaId: string): Promise<FetchedMediaResult | 
 async function fetchMediaRef(media: MediaRef, conn: Connection): Promise<FetchedMediaResult | null> {
   const ref = refOf(media);
   const provider = findProvider(conn.provider);
+
+  // 1) Copia local (media store): la URL del provider puede haber vencido.
+  const stored = await readStoredMedia(media);
+  if (stored) {
+    const contentType = media.mime || 'application/octet-stream';
+    return { buffer: stored, contentType, filename: fallbackName(media, contentType) };
+  }
 
   let fetched: FetchedMedia | null = null;
   if (provider?.fetchMedia) {

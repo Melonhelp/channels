@@ -46,13 +46,26 @@ const EnvSchema = z.object({
   SLACK_CLIENT_SECRET: z.string().optional(),
   SLACK_SIGNING_SECRET: z.string().optional(),
 
-  EMAIL_INBOUND_DOMAIN: z.string().default('inbox.melonhelp.com'),
+  EMAIL_INBOUND_DOMAIN: z.string().default('inbox.example.com'),
   RESEND_API_KEY: z.string().optional(),
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   EMAIL_FROM_NAME: z.string().default('Melonhelp'),
 
   FAKE_PROVIDERS: bool,
-  DELIVERY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
+  // ~3 días con backoff min(2^n × 5s, 6h) — igual que Stripe/Standard Webhooks.
+  DELIVERY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(14),
+  /// Fallos consecutivos que auto-pausan el webhook de un suscriptor.
+  WEBHOOK_FAIL_STREAK_MAX: z.coerce.number().int().min(1).max(1000).default(10),
+
+  // Media store: copia local de los adjuntos con URL efímera (Instagram).
+  MEDIA_STORE: z.enum(['disk', 'none']).default('disk'),
+  MEDIA_DIR: z.string().default('./data/media'),
+
+  /// Días que se conservan payloads de eventos, `raw` de entrantes y salientes.
+  RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+
+  /// Cuánto antes del cierre de la ventana de 24h se emite conversation.window_expiring.
+  WINDOW_EXPIRING_LEAD_MS: z.coerce.number().int().min(60_000).default(2 * 60 * 60 * 1000),
 });
 
 export type Env = z.infer<typeof EnvSchema> & {

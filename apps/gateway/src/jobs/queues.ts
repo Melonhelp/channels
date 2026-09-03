@@ -70,6 +70,10 @@ export const JOB = {
   debounceFlush: 'debounce-flush', // { connectionId, peerId, routeId }
   igTokenRefresh: 'ig-token-refresh',
   cleanup: 'cleanup',
+  windowWatch: 'window-watch', // avisos de ventana de 24h
+  tokenWatch: 'token-watch', // connection.token_expiring / token_expired
+  retention: 'retention', // purga por RETENTION_DAYS
+  igReconcile: 'ig-reconcile', // Instagram: reconciliación nocturna vía Conversations API
 } as const;
 
 /** BullMQ no acepta ':' en jobIds custom (salvo el formato de repetibles). */

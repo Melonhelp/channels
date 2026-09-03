@@ -112,11 +112,20 @@ async function main(): Promise<void> {
   const dummyUp = await fetch(`${DUMMY}/events`).then((r) => r.ok).catch(() => false);
   if (!dummyUp) console.log('  WARN  dummy subscriber no responde en /events: los checks de entrega fallarán');
 
-  // 0. /v1/me
-  {
-    const r = await api('GET', '/v1/me');
-    check(r.status === 200 && r.json?.subscriber?.id, '/v1/me autentica con la API key', r.json);
-  }
+  // Si una corrida anterior dejó el webhook auto-pausado (dummy caído), lo reanudamos
+  // antes de empezar: resume al arrancar es idempotente.
+  await api('POST', '/v1/webhook/resume');
+  await sleep(500);
+
+  // 0. /v1/me — proyecto y uso (contrato v1)
+  const me = await api('GET', '/v1/me');
+  check(me.status === 200 && me.json?.project?.id, '/v1/me autentica y devuelve el proyecto', me.json);
+  check(
+    me.json?.usage?.period,
+    '/v1/me trae el uso del período',
+    me.json,
+  );
+  const PROJECT_ID: string = me.json?.project?.id ?? '';
 
   // ── 1. WhatsApp (Kapso) — onboarding hospedado fake ──────────────────────
   console.log('\n[WhatsApp / Kapso]');
@@ -143,7 +152,9 @@ async function main(): Promise<void> {
   check(bad === 401, 'webhook Kapso con firma inválida → 401', bad);
   const ev1 = await waitForEvent((e) => e.type === 'message.received' && e.connection?.id === waConnId && e.message?.text === 'hola desde whatsapp');
   check(ev1, 'evento message.received entregado al suscriptor (firmado)', await dummyEvents());
-  check(ev1?.tenant?.ref === TENANT_REF && ev1?.contact?.peerId === '56911111111' && ev1?.window?.open === true, 'evento trae tenant.ref, contact.peerId (dígitos) y window abierta', ev1);
+  check(ev1?.customer?.ref === TENANT_REF && ev1?.contact?.peerId === '56911111111' && ev1?.window?.open === true, 'evento trae customer.ref, contact.peerId (dígitos) y window abierta', ev1);
+  check(ev1?.version === 'v1' && ev1?._standardSignature === true && ev1?._legacySignature === true, 'envelope v1 firmado con Standard Webhooks (y legacy en paralelo)', { version: ev1?.version, std: ev1?._standardSignature, legacy: ev1?._legacySignature });
+  check(ev1?.window?.state === 'open' && 'humanAgentExpiresAt' in (ev1?.window ?? {}), 'window trae state + humanAgentExpiresAt', ev1?.window);
   // idempotencia
   await fetch(`${API}/webhooks/kapso`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-webhook-event': 'whatsapp.message.received', 'x-webhook-signature': hmacHex(kapsoSecret, body1) }, body: body1 });
   await sleep(1500);
@@ -306,6 +317,101 @@ async function main(): Promise<void> {
   check(rm.status === 200, 'POST /admin/connections/:id/remove', rm.json);
   const gone = await api('GET', `/v1/connections/${emConnId}`);
   check(gone.status === 404, 'la conexión eliminada ya no existe', gone.status);
+
+  // ── 6. Contrato v1: webhooks, idempotencia, uso, setup links, customers ───
+  console.log('\n[Contrato v1]');
+
+  // 6.1 webhook/test — ping firmado, sin Delivery
+  const ping = await api('POST', '/v1/webhook/test');
+  check(ping.status === 200 && ping.json?.ok === true && ping.json?.status === 200, 'POST /v1/webhook/test → ping firmado al dummy', ping.json);
+  const pingSeen = await waitForEvent((e) => e.type === 'ping' && e.id === ping.json?.id, 4000);
+  check(pingSeen?._signatureValid !== false, 'el dummy validó la firma del ping', pingSeen);
+
+  // 6.2 test/events — eventos sintéticos (CLI `trigger`)
+  const tping = await api('POST', '/v1/test/events', { type: 'ping' });
+  check(tping.status === 202 && tping.json?.deliveryId, 'POST /v1/test/events (ping) → deliveryId', tping.json);
+  check(await waitForEvent((e) => e.id === tping.json?.deliveryId), 'el ping sintético llegó al suscriptor');
+  const tmsg = await api('POST', '/v1/test/events', { type: 'message.received', connectionId: waConnId });
+  check(tmsg.status === 202 && tmsg.json?.peerId?.startsWith('test_'), 'POST /v1/test/events (message.received) con contacto falso', tmsg.json);
+  const tmsgEv = await waitForEvent((e) => e.id === tmsg.json?.deliveryId);
+  check(tmsgEv?.message?.text === 'Mensaje de prueba' && tmsgEv?.connection?.id === waConnId, 'el mensaje de prueba llegó con el texto y la conexión correctos', tmsgEv?.message);
+  const tmsgNoConn = await api('POST', '/v1/test/events', { type: 'message.received' });
+  check(tmsgNoConn.status === 400, 'message.received sin connectionId → 400', tmsgNoConn.json);
+
+  // 6.3 Idempotency-Key (semántica Stripe)
+  const idemKey = `e2e-${Date.now().toString(36)}`;
+  const idemBody = { connectionId: waConnId, to: '56911111111', text: 'mensaje idempotente' };
+  const i1 = await api('POST', '/v1/messages', idemBody, { 'idempotency-key': idemKey });
+  check(i1.status === 202 && i1.json?.id, 'POST /v1/messages con Idempotency-Key → 202', i1.json);
+  const i2 = await api('POST', '/v1/messages', { to: '56911111111', text: 'mensaje idempotente', connectionId: waConnId }, { 'idempotency-key': idemKey });
+  check(i2.status === 202 && i2.json?.id === i1.json?.id, 'misma key + mismo body (otro orden de claves) → replay del mismo id', { first: i1.json?.id, replay: i2.json?.id });
+  const i3 = await api('POST', '/v1/messages', { ...idemBody, text: 'otro texto' }, { 'idempotency-key': idemKey });
+  check(i3.status === 409 && i3.json?.error === 'idempotency_key_reused', 'misma key + otro body → 409 idempotency_key_reused', i3.json);
+
+  // 6.4 Customers
+  const customers = await api('GET', '/v1/customers');
+  const mine = customers.json?.customers?.find((c: any) => c.ref === TENANT_REF);
+  check(customers.status === 200 && mine && mine.connections >= 1, 'GET /v1/customers lista el cliente con sus conexiones', mine);
+  const one = await api('GET', `/v1/customers/${TENANT_REF}`);
+  check(one.status === 200 && one.json?.customer?.ref === TENANT_REF, 'GET /v1/customers/:ref', one.json);
+  const renamed = await api('PATCH', `/v1/customers/${TENANT_REF}`, { name: 'E2E Tenant (renombrado)' });
+  check(renamed.json?.customer?.name === 'E2E Tenant (renombrado)', 'PATCH /v1/customers/:ref renombra', renamed.json);
+  const byCustomer = await api('GET', `/v1/connections?customer=${TENANT_REF}`);
+  check(byCustomer.status === 200 && byCustomer.json?.connections?.length >= 2, 'GET /v1/connections?customer=<ref>', byCustomer.json?.connections?.length);
+
+  // 6.5 Setup links genéricos: TTL 30 días, uno activo por (cliente, canal), revoke
+  const sl1 = await api('POST', '/v1/setup-links', { channel: 'instagram', customer: { ref: TENANT_REF, name: 'E2E Tenant' }, returnUrl: 'https://tickets.example/back', failureUrl: 'https://tickets.example/oops', language: 'es', theme: { primaryColor: '#123456', brandName: 'ACME' } });
+  check(sl1.status === 201 && sl1.json?.id && sl1.json?.status === 'active', 'POST /v1/setup-links crea un link activo', sl1.json);
+  const ttlDays = (new Date(sl1.json.expiresAt).getTime() - Date.now()) / (24 * 3600 * 1000);
+  check(ttlDays > 29 && ttlDays <= 30, 'el setup link vive 30 días', ttlDays);
+  const sl2 = await api('POST', '/v1/setup-links', { channel: 'instagram', customer: { ref: TENANT_REF } });
+  check(sl2.status === 201, 'segundo setup link del mismo canal creado', sl2.json);
+  const sl1After = await api('GET', `/v1/setup-links/${sl1.json.id}`);
+  check(sl1After.json?.setupLink?.status === 'revoked', 'crear otro link revoca el anterior (uno activo por cliente+canal)', sl1After.json?.setupLink);
+  const slPatch = await api('PATCH', `/v1/setup-links/${sl2.json.id}`, { returnUrl: 'https://tickets.example/otra' });
+  check(slPatch.json?.setupLink?.returnUrl === 'https://tickets.example/otra', 'PATCH /v1/setup-links/:id', slPatch.json?.setupLink);
+  const themedPage = await fetch(sl2.json.url).then((r) => r.text());
+  check(themedPage.includes('instagram') || themedPage.includes('Instagram'), 'la página hospedada del link renderiza');
+  const slRevoke = await api('POST', `/v1/setup-links/${sl2.json.id}/revoke`);
+  check(slRevoke.json?.setupLink?.status === 'revoked', 'POST /v1/setup-links/:id/revoke', slRevoke.json?.setupLink);
+  const revokedPage = await fetch(sl2.json.url);
+  check(revokedPage.status === 410, 'abrir un link revocado → 410 con página de link inválido', revokedPage.status);
+  const usedStatus = await fetch(`${API}/connect/whatsapp/${wa.json.setupId ?? wa.json.id}/status`).then((r) => r.json()).catch(() => null);
+  check(usedStatus?.status === 'used' && usedStatus?.setupStatus === 'completed', '/connect/:channel/:token/status refleja used + completed', usedStatus);
+  const emailLink = await api('POST', '/v1/setup-links', { channel: 'email', customer: { ref: TENANT_REF } });
+  check(emailLink.status === 400 && emailLink.json?.error === 'email_uses_addresses_endpoint', 'email no usa setup links → 400', emailLink.json);
+
+  // 6.6 Uso del período: los mensajes de la corrida quedaron contabilizados
+  const meAfter = await api('GET', '/v1/me');
+  check(meAfter.json?.usage?.messages > 0, 'el uso del período quedó contabilizado', meAfter.json?.usage);
+
+  // 6.7 Consola: uso y miembros del proyecto
+  const usage = await admin('GET', `/subscribers/${PROJECT_ID}/usage?months=3`);
+  check(usage.status === 200 && usage.json?.history?.length === 3, 'GET /admin/subscribers/:id/usage', usage.json?.history?.[0]);
+  const member = await admin('POST', `/subscribers/${PROJECT_ID}/members`, { email: 'e2e@melonhelp.local', role: 'ADMIN' });
+  check(member.status === 201 && member.json?.member?.id, 'POST /admin/subscribers/:id/members', member.json);
+  const access2 = await admin('GET', '/access');
+  check(Array.isArray(access2.json?.projects), '/admin/access devuelve los proyectos del usuario', access2.json);
+  const overview = await admin('GET', `/projects/${PROJECT_ID}/overview`);
+  check(overview.status === 200 && overview.json?.usage, 'GET /admin/projects/:id/overview (consola del proyecto)', overview.json?.counts);
+  const projConns = await admin('GET', `/projects/${PROJECT_ID}/connections`);
+  check(projConns.status === 200 && projConns.json?.connections?.length >= 1, 'GET /admin/projects/:id/connections', projConns.json?.connections?.length);
+  await admin('DELETE', `/subscribers/${PROJECT_ID}/members/${member.json?.member?.id}`);
+  const setupList = await admin('GET', `/setup-links?subscriberId=${PROJECT_ID}&status=revoked`);
+  check(setupList.status === 200 && setupList.json?.setupLinks?.length >= 1, 'GET /admin/setup-links?status=revoked', setupList.json?.setupLinks?.length);
+
+  // 6.8 Filtro de eventos por ruta (Route.config.events)
+  const filterRoute = await api('POST', '/v1/routes', { connectionId: waConnId, events: ['connection.updated'], debounceSeconds: 0 });
+  check(filterRoute.status === 201 || filterRoute.status === 200, 'POST /v1/routes acepta events[]', filterRoute.json?.route?.config);
+  const filteredMsg = { phone_number_id: pnid, conversation: { phone_number: '+56944444444' }, message: { id: 'wamid.filtered.1', type: 'text', timestamp: String(Math.floor(Date.now() / 1000)), text: { body: 'no debería llegar' }, kapso: { direction: 'inbound', phone_number_id: pnid } } };
+  const fb = JSON.stringify(filteredMsg);
+  await fetch(`${API}/webhooks/kapso`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-webhook-event': 'whatsapp.message.received', 'x-webhook-signature': hmacHex(kapsoSecret, fb) }, body: fb });
+  await sleep(2000);
+  const leaked = (await dummyEvents()).find((e) => e.message?.providerMessageId === 'wamid.filtered.1');
+  check(!leaked, 'con events=[connection.updated] el message.received NO se entrega', leaked);
+  await api('POST', '/v1/routes', { connectionId: waConnId, events: [] });
+  const backOn = await api('POST', '/v1/test/events', { type: 'message.received', connectionId: waConnId });
+  check(await waitForEvent((e) => e.id === backOn.json?.deliveryId), 'quitando el filtro vuelven a entregarse los mensajes');
 
   console.log(`\n${failures === 0 ? 'TODO OK' : `${failures} FALLOS`}`);
   process.exit(failures === 0 ? 0 : 1);

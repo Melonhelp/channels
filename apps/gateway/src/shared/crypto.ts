@@ -86,6 +86,64 @@ export function verifyDeliverySignature(
   return safeEqual(sig, hmacHex(secret, `${ts}.${body}`));
 }
 
+// ── Standard Webhooks (standardwebhooks.com) ─────────────────────────────────
+// Headers: webhook-id, webhook-timestamp (unix s), webhook-version,
+//          webhook-signature: `v1,<base64 hmac_sha256(secretBytes, "id.ts.body")>`
+// El secreto `whsec_<base64>` se firma con los BYTES decodificados (spec); si no
+// tiene el prefijo se usan los bytes utf8 del string tal cual.
+
+export const STANDARD_WEBHOOK_PREFIX = 'whsec_';
+
+/** Bytes de firma de un secreto `whsec_<base64>` (o utf8 si no lleva prefijo). */
+export function webhookSecretBytes(secret: string): Buffer {
+  if (secret.startsWith(STANDARD_WEBHOOK_PREFIX)) {
+    return Buffer.from(secret.slice(STANDARD_WEBHOOK_PREFIX.length), 'base64');
+  }
+  return Buffer.from(secret, 'utf8');
+}
+
+/** Contenido del header `webhook-signature` para un evento. */
+export function signStandardWebhook(secret: string, id: string, timestamp: number | string, body: string): string {
+  const sig = createHmac('sha256', webhookSecretBytes(secret)).update(`${id}.${timestamp}.${body}`).digest('base64');
+  return `v1,${sig}`;
+}
+
+export interface StandardWebhookHeaders {
+  'webhook-id'?: string | undefined;
+  'webhook-timestamp'?: string | undefined;
+  'webhook-signature'?: string | undefined;
+  [k: string]: string | string[] | undefined;
+}
+
+/**
+ * Verifica un webhook Standard Webhooks. Acepta varias firmas separadas por
+ * espacio (rotación de secretos): basta con que una coincida.
+ */
+export function verifyStandardWebhook(
+  secret: string,
+  headers: StandardWebhookHeaders,
+  body: string,
+  toleranceSec = 300,
+): boolean {
+  const pick = (name: string): string | undefined => {
+    const v = headers[name] ?? headers[name.toUpperCase()];
+    return Array.isArray(v) ? v[0] : v;
+  };
+  const id = pick('webhook-id');
+  const ts = Number(pick('webhook-timestamp'));
+  const header = pick('webhook-signature');
+  if (!id || !header || !Number.isFinite(ts)) return false;
+  if (Math.abs(Date.now() / 1000 - ts) > toleranceSec) return false;
+
+  const expected = signStandardWebhook(secret, id, ts, body).slice(3); // sin el "v1,"
+  for (const part of header.split(' ')) {
+    const [version, value] = part.split(',');
+    if (version !== 'v1' || !value) continue;
+    if (safeEqual(value, expected)) return true;
+  }
+  return false;
+}
+
 /** API key de suscriptor: `chk_<prefix>_<secret>`; se persiste solo el hash. */
 export function newApiKey(): { plaintext: string; prefix: string; hash: string } {
   const prefix = randomBytes(4).toString('hex');

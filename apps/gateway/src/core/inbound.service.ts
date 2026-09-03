@@ -18,6 +18,9 @@ import { newId } from '../shared/ids';
 import { logger } from '../shared/logger';
 import { prisma } from '../shared/prisma';
 
+import { routeAccepts } from './event-filter';
+import { mediaStoreEnabled, storeMedia } from './media-store';
+import { incrementUsage } from './usage';
 import { findProvider } from './providers/registry';
 import { channelSlug, type ChannelsEvent, type EventMedia, type InboundInput, type InboundThreadInput } from './types';
 import { windowState } from './window';
@@ -134,13 +137,26 @@ export async function tenantRefsBySubscriber(tenantId: string): Promise<Map<stri
   return new Map(refs.map((r) => [r.subscriberId, r.externalRef]));
 }
 
-/** Persiste una Delivery y encola su job. */
+/**
+ * Persiste una Delivery y encola su job.
+ *
+ * Si la ruta tiene filtro (`Route.config.events`) y el tipo no matchea, NO se
+ * crea nada y se devuelve `''` — los llamadores deben tolerar el id vacío.
+ */
 export async function createDelivery(
   event: ChannelsEvent,
   subscriberId: string,
   routeId: string | null,
   messageId: string | null,
 ): Promise<string> {
+  if (routeId) {
+    const route = await prisma.route.findUnique({ where: { id: routeId }, select: { config: true } });
+    if (route && !routeAccepts(route.config, event.type)) {
+      logger.debug({ routeId, type: event.type }, 'delivery: filtrada por Route.config.events');
+      return '';
+    }
+  }
+
   const delivery = await prisma.delivery.create({
     data: {
       id: event.id,
@@ -151,6 +167,10 @@ export async function createDelivery(
       payload: event as unknown as Prisma.InputJsonValue,
     },
   });
+  // Uso: solo los eventos de mensaje suman al contador de entrantes.
+  if (event.type === 'message.received' || event.type === 'message.echo') {
+    await incrementUsage(subscriberId, 'inbound');
+  }
   await deliveriesQueue().add(JOB.deliver, { deliveryId: delivery.id }, { jobId: safeJobId(`deliver-${delivery.id}`), attempts: 1 });
   return delivery.id;
 }
@@ -186,7 +206,8 @@ export async function fanOutMessage(conn: ConnWithTenant, contact: Contact, msg:
     }
 
     const event = buildMessageEvent(conn, contact, msg, refBySub.get(route.subscriberId) ?? null);
-    ids.push(await createDelivery(event, route.subscriberId, route.id, msg.id));
+    const id = await createDelivery(event, route.subscriberId, route.id, msg.id);
+    if (id) ids.push(id);
   }
   return ids;
 }
@@ -229,8 +250,10 @@ export async function ingestInbound(input: InboundInput): Promise<IngestResult> 
   // MediaRefs primero para poder embeber sus URLs en el mensaje.
   const msgId = newId('msg');
   const mediaOut: EventMedia[] = [];
+  const toCache: { id: string; cache?: boolean }[] = [];
   for (const m of input.media ?? []) {
     const id = newId('med');
+    toCache.push({ id, ...(m.cache !== undefined ? { cache: m.cache } : {}) });
     await prisma.mediaRef.create({
       data: {
         id,
@@ -260,6 +283,9 @@ export async function ingestInbound(input: InboundInput): Promise<IngestResult> 
         connectionId: conn.id,
         contactId: contact.id,
         direction: input.direction === 'echo' ? 'ECHO' : 'INBOUND',
+        origin: input.origin ?? (input.direction === 'echo' ? 'business_app' : 'customer'),
+        kind: input.kind ?? (input.media?.length ? 'media' : 'text'),
+        ...(input.extra ? { extra: input.extra as unknown as Prisma.InputJsonValue } : {}),
         providerMessageId: input.providerMessageId,
         peerId: input.peer.id,
         text: input.text,
@@ -281,6 +307,10 @@ export async function ingestInbound(input: InboundInput): Promise<IngestResult> 
   if (input.direction === 'inbound') {
     await prisma.connection.update({ where: { id: conn.id }, data: { lastInboundAt: receivedAt } });
   }
+
+  // La copia de los adjuntos efímeros se hace ANTES de entregar: si el
+  // suscriptor baja el media apenas recibe el evento, ya está local.
+  await cacheMediaBestEffort(toCache);
 
   const deliveries = await fanOutMessage(conn, contact, message);
   logger.info(
@@ -326,4 +356,75 @@ export async function emitConnectionUpdated(
     };
     await createDelivery(event, route.subscriberId, route.id, null);
   }
+}
+
+/** Adjuntos con URL efímera (`cache: true`): se copian al media store al recibirlos. */
+async function cacheMediaBestEffort(ids: { id: string; cache?: boolean }[]): Promise<void> {
+  if (!mediaStoreEnabled()) return;
+  for (const m of ids) {
+    if (!m.cache) continue;
+    try {
+      await storeMedia(m.id);
+    } catch (err) {
+      logger.warn({ err, mediaId: m.id }, 'inbound: no se pudo cachear el adjunto');
+    }
+  }
+}
+
+/**
+ * Emite un evento genérico ligado a una conexión (connection.token_expiring,
+ * comment.received, setup.completed…) a todos los suscriptores ruteados. Devuelve
+ * los ids de Delivery creados. `data` se mezcla con { connection, tenant }.
+ */
+export async function emitConnectionEvent(
+  connectionId: string,
+  type: ChannelsEvent['type'] | string,
+  data: Record<string, unknown>,
+): Promise<string[]> {
+  const conn = await loadConnection(connectionId);
+  if (!conn) return [];
+  const refBySub = await tenantRefsBySubscriber(conn.tenantId);
+  const ids: string[] = [];
+  for (const route of conn.routes) {
+    if (!route.subscriber.active) continue;
+    const event = {
+      id: newId('dlv'),
+      type,
+      occurredAt: new Date().toISOString(),
+      connection: {
+        id: conn.id,
+        channel: channelSlug(conn.channel),
+        provider: conn.provider,
+        externalId: conn.externalId,
+        displayName: conn.displayName,
+        status: conn.status,
+      },
+      tenant: { id: conn.tenantId, ref: refBySub.get(route.subscriberId) ?? null, name: conn.tenant.name },
+      ...data,
+    } as unknown as ChannelsEvent;
+    const id = await createDelivery(event, route.subscriberId, route.id, null);
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Igual que emitConnectionEvent pero ligado a un contacto: agrega { contact, window }
+ * (reacciones, lecturas, postbacks, ventana por expirar/cerrada).
+ */
+export async function emitContactEvent(
+  connectionId: string,
+  peerId: string,
+  type: ChannelsEvent['type'] | string,
+  data: Record<string, unknown>,
+): Promise<string[]> {
+  const conn = await prisma.connection.findUnique({ where: { id: connectionId } });
+  if (!conn) return [];
+  const contact = await prisma.contact.findUnique({ where: { connectionId_peerId: { connectionId, peerId } } });
+  if (!contact) return [];
+  return emitConnectionEvent(connectionId, type, {
+    contact: { id: contact.id, peerId: contact.peerId, name: contact.name, handle: contact.handle },
+    window: windowState(conn.channel, contact.lastInboundAt, new Date(), contact.humanAgentUntil),
+    ...data,
+  });
 }

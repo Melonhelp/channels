@@ -10,6 +10,7 @@ import {
   ensureRoute,
   publicConnection,
   removeConnection,
+  runConnectionHealth,
 } from '../../core/connections.service';
 import { listMessagesForConnection, publicContact } from '../../core/messages.service';
 import { findProvider } from '../../core/providers/registry';
@@ -31,17 +32,19 @@ const CreateRouteSchema = z.object({
   connectionId: z.string().min(1),
   debounceSeconds: z.number().int().min(0).max(3600).optional(),
   webhookUrl: z.string().url().nullable().optional(),
+  /** Filtro por tipo de evento (`message.*` admite comodín). Vacío = todos. */
+  events: z.array(z.string().min(1).max(80)).max(50).optional(),
 });
 
 export function v1ConnectionsRoutes(): Router {
   const router = Router();
 
-  // GET /v1/connections?tenantRef=&channel=
+  // GET /v1/connections?customer=<ref>&channel=   (alias histórico: tenantRef)
   router.get(
     '/connections',
     wrap(async (req, res) => {
       const sub = subscriberOf(req);
-      const tenantRef = queryString(req, 'tenantRef');
+      const tenantRef = queryString(req, 'customer') ?? queryString(req, 'tenantRef');
       const channelSlugParam = queryString(req, 'channel');
       const channel = channelSlugParam ? channelKindFromSlug(channelSlugParam) : null;
       if (channelSlugParam && !channel) throw new AppError('BAD_REQUEST', 'invalid_channel');
@@ -76,6 +79,17 @@ export function v1ConnectionsRoutes(): Router {
         }
       }
       res.json({ connection: publicConnection(conn), health });
+    }),
+  );
+
+  // POST /v1/connections/:id/health — corre el diagnóstico y lo persiste.
+  router.post(
+    '/connections/:id/health',
+    wrap(async (req, res) => {
+      const sub = subscriberOf(req);
+      const conn = await requireRoutedConnection(sub.id, req.params.id ?? '');
+      const health = await runConnectionHealth(conn.id);
+      res.json({ health });
     }),
   );
 
@@ -198,10 +212,19 @@ export function v1ConnectionsRoutes(): Router {
       });
       if (!ref) throw new AppError('NOT_FOUND', 'connection_not_found');
 
+      const existing = await prisma.route.findUnique({
+        where: { connectionId_subscriberId: { connectionId: conn.id, subscriberId: sub.id } },
+        select: { config: true },
+      });
+      const previous = (existing?.config as Record<string, unknown> | null) ?? {};
+      const config: Record<string, unknown> = { ...previous };
+      if (body.debounceSeconds !== undefined) config.debounceSeconds = body.debounceSeconds;
+      if (body.events !== undefined) config.events = body.events;
+
       await ensureRoute(conn.id, sub.id, {
         active: true,
         ...(body.webhookUrl !== undefined ? { webhookUrl: body.webhookUrl } : {}),
-        ...(body.debounceSeconds !== undefined ? { config: { debounceSeconds: body.debounceSeconds } } : {}),
+        ...(Object.keys(config).length > 0 ? { config } : {}),
       });
       const route = await prisma.route.findUnique({
         where: { connectionId_subscriberId: { connectionId: conn.id, subscriberId: sub.id } },

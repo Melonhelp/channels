@@ -14,6 +14,8 @@ export interface InboundMediaInput {
   size?: number;
   /** Cómo bajarlo después (GET /v1/media/:id): id de media del provider y/o URL directa. */
   ref: { provider: ProviderKey; id?: string; url?: string; headers?: Record<string, string> };
+  /** true = la URL del provider es efímera (IG: 7 días): copiar los bytes al media store al recibir. */
+  cache?: boolean;
 }
 
 /** Contexto de hilo (email / Slack). */
@@ -34,9 +36,27 @@ export interface InboundThreadInput {
  * `direction: 'echo'` = lo escribió el equipo desde la app nativa (WhatsApp Web,
  * app de Instagram): el peer sigue siendo el cliente.
  */
+export type MessageOrigin = 'customer' | 'business_app' | 'api' | 'backfill';
+export type MessageKind =
+  | 'text'
+  | 'media'
+  | 'reaction'
+  | 'postback'
+  | 'story_reply'
+  | 'story_mention'
+  | 'referral'
+  | 'unsupported'
+  | 'deleted';
+
 export interface InboundInput {
   connectionId: string;
   direction: 'inbound' | 'echo';
+  /** customer (default para inbound) | business_app (default para echo) | api | backfill */
+  origin?: MessageOrigin;
+  /** text (default) | media | story_reply | story_mention | referral | unsupported | deleted */
+  kind?: MessageKind;
+  /** Extras del canal: replyTo, quickReply, story, referral… (se entrega en message.extra) */
+  extra?: Record<string, unknown>;
   /** Id del mensaje en el provider (wamid, mid, ts de Slack, Message-ID). Idempotencia por conexión. */
   providerMessageId: string;
   peer: { id: string; name?: string; handle?: string; profile?: Record<string, unknown> };
@@ -47,9 +67,20 @@ export interface InboundInput {
   raw?: unknown;
 }
 
+/**
+ * Ventana de servicio (WhatsApp/Instagram 24h).
+ *   open        — dentro de las 24h del último mensaje del cliente
+ *   human_agent — fuera de las 24h pero dentro de los 7 días de HUMAN_AGENT (IG)
+ *   closed      — no se puede escribir texto libre (WhatsApp: plantilla)
+ * `open` es `state !== 'closed'` (compat con el contrato anterior).
+ */
+export type WindowStateName = 'open' | 'human_agent' | 'closed';
+
 export interface WindowState {
+  state: WindowStateName;
   open: boolean;
   expiresAt: string | null;
+  humanAgentExpiresAt: string | null;
   lastInboundAt: string | null;
 }
 
@@ -77,9 +108,26 @@ export interface EventMessage {
 }
 
 /** Evento entregado a los suscriptores (body del POST firmado). */
+/** Tipos del catálogo (docs/CONTRACT.md). Los módulos pueden emitir otros con emitConnectionEvent. */
+export type ChannelsEventType =
+  | 'message.received'
+  | 'message.echo'
+  | 'message.reaction'
+  | 'message.read'
+  | 'message.postback'
+  | 'message.status'
+  | 'comment.received'
+  | 'conversation.window_expiring'
+  | 'conversation.window_closed'
+  | 'connection.updated'
+  | 'connection.token_expiring'
+  | 'connection.token_expired'
+  | 'setup.completed'
+  | 'ping';
+
 export interface ChannelsEvent {
   id: string;
-  type: 'message.received' | 'message.echo' | 'connection.updated' | 'message.status';
+  type: ChannelsEventType;
   occurredAt: string;
   connection: {
     id: string;

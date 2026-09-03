@@ -70,7 +70,10 @@ export function createApp(): express.Express {
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (err instanceof AppError) {
-      res.status(err.status).json({ error: err.message, ...(err.detail !== undefined ? { detail: err.detail } : {}) });
+      // `detail` se expone también aplanado (ej. `window` en 422 window_expired) — el contrato
+      // público lo documenta al tope del body; `detail` queda por compatibilidad.
+      const flat = err.detail && typeof err.detail === 'object' && !Array.isArray(err.detail) ? (err.detail as Record<string, unknown>) : {};
+      res.status(err.status).json({ error: err.message, ...flat, ...(err.detail !== undefined ? { detail: err.detail } : {}) });
       return;
     }
     if (err && typeof err === 'object' && 'issues' in err) {

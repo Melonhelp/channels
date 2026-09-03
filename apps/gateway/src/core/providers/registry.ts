@@ -28,6 +28,41 @@ export interface SendOptions {
   fromName?: string;
   /** Email: sub-address token para anclar respuestas (`local+token@dominio`). */
   replyToken?: string;
+  /** Instagram: responder citando un mensaje concreto (`reply_to: { mid }`). */
+  replyTo?: string;
+}
+
+// ── Contenido interactivo (Instagram; Messenger-compatible) ─────────────────
+
+/** Reacción a un mensaje del peer. `action` por defecto: `react`. */
+export interface OutboundReaction {
+  providerMessageId: string;
+  emoji?: string;
+  action?: 'react' | 'unreact';
+}
+
+/** Quick reply: máx. 13 por mensaje, `title` ≤ 20 chars (Instagram). */
+export interface OutboundQuickReply {
+  title: string;
+  payload: string;
+  contentType?: 'text' | 'user_phone_number' | 'user_email';
+}
+
+/** Botón de un button/generic template: 1–3 por burbuja. */
+export interface OutboundButton {
+  type: 'web_url' | 'postback';
+  title: string;
+  url?: string;
+  payload?: string;
+}
+
+/** Elemento de un generic template (carrusel): máx. 10 por mensaje. */
+export interface OutboundGenericElement {
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  defaultActionUrl?: string;
+  buttons?: OutboundButton[];
 }
 
 export interface OutboundMedia {
@@ -65,6 +100,33 @@ export interface ChannelProvider {
   sendTemplate?(conn: Connection, to: string, template: OutboundTemplate): Promise<SendResult>;
   /** Acciones no-mensaje (IG: mark_seen / typing_on / typing_off). */
   sendAction?(conn: Connection, to: string, action: string): Promise<void>;
+  /** Reaccionar / quitar la reacción a un mensaje del peer (IG). */
+  sendReaction?(conn: Connection, to: string, reaction: OutboundReaction): Promise<SendResult>;
+  /** Texto + quick replies (IG: máx. 13, título ≤ 20 chars). */
+  sendQuickReplies?(
+    conn: Connection,
+    to: string,
+    text: string,
+    quickReplies: OutboundQuickReply[],
+    opts?: SendOptions,
+  ): Promise<SendResult>;
+  /** Button template (IG: texto ≤ 640 chars, 1–3 botones). */
+  sendButtons?(
+    conn: Connection,
+    to: string,
+    text: string,
+    buttons: OutboundButton[],
+    opts?: SendOptions,
+  ): Promise<SendResult>;
+  /** Generic template / carrusel (IG: máx. 10 elementos, 3 botones c/u). */
+  sendGeneric?(
+    conn: Connection,
+    to: string,
+    elements: OutboundGenericElement[],
+    opts?: SendOptions,
+  ): Promise<SendResult>;
+  /** Private reply a un comentario (IG: 7 días, un solo mensaje, no abre ventana). */
+  sendPrivateReply?(conn: Connection, commentId: string, text: string): Promise<SendResult>;
   /** Baja un adjunto entrante por su ref (ver MediaRef.ref). */
   fetchMedia?(
     conn: Connection,

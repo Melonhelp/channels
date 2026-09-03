@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { idempotencyKeyOf, rememberIdempotent, replayIdempotent, requestHash } from '../../core/idempotency';
 import { requireMediaForSubscriber } from '../../core/media.service';
 import { publicOutbound, sendMessage } from '../../core/messages.service';
 import { subscriberOf } from '../../middleware/service-auth';
@@ -60,15 +61,34 @@ const SendSchema = z
 export function v1MessagesRoutes(): Router {
   const router = Router();
 
-  // POST /v1/messages → 202 (el envío real lo hace el worker).
+  /**
+   * POST /v1/messages → 202 (el envío real lo hace el worker).
+   *
+   * `Idempotency-Key` (opcional, semántica Stripe): con la misma key y el mismo
+   * body se devuelve la respuesta guardada; con otro body, 409.
+   */
   router.post(
     '/messages',
     wrap(async (req, res) => {
       const sub = subscriberOf(req);
+      const key = idempotencyKeyOf(req.headers['idempotency-key']);
+      const hash = key ? requestHash(req.body) : '';
+
+      if (key) {
+        const stored = await replayIdempotent(sub.id, key, hash);
+        if (stored) {
+          res.setHeader('Idempotent-Replay', 'true');
+          res.status(stored.status).json(stored.body);
+          return;
+        }
+      }
+
       const body = SendSchema.parse(req.body);
       await requireRoutedConnection(sub.id, body.connectionId);
       const out = await sendMessage({ ...body, subscriberId: sub.id });
-      res.status(202).json(publicOutbound(out));
+      const payload = publicOutbound(out);
+      if (key) await rememberIdempotent(sub.id, key, hash, { status: 202, body: payload });
+      res.status(202).json(payload);
     }),
   );
 

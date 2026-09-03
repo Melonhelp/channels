@@ -6,9 +6,16 @@ import { loadEnv } from './config/env';
 import { registerAllProviders } from './core/providers';
 import { handleDeliver } from './jobs/handlers/deliver.handler';
 import { handleDebounceFlush, handleEchoCheck } from './jobs/handlers/inbound.handlers';
-import { handleCleanup, handleIgTokenRefresh } from './jobs/handlers/maintenance.handlers';
+import {
+  handleCleanup,
+  handleIgReconcile,
+  handleIgTokenRefresh,
+  handleRetention,
+  handleTokenWatch,
+  handleWindowWatch,
+} from './jobs/handlers/maintenance.handlers';
 import { handleSend } from './jobs/handlers/send.handler';
-import { createWorker, JOB, maintenanceQueue, QUEUE, type WorkerLike } from './jobs/queues';
+import { createWorker, isMemoryDriver, JOB, maintenanceQueue, QUEUE, type WorkerLike } from './jobs/queues';
 import { logger } from './shared/logger';
 
 const workers: WorkerLike[] = [];
@@ -34,16 +41,27 @@ export async function startWorkers(): Promise<void> {
       async (job) => {
         if (job.name === JOB.igTokenRefresh) return handleIgTokenRefresh(job);
         if (job.name === JOB.cleanup) return handleCleanup(job);
+        if (job.name === JOB.windowWatch) return handleWindowWatch(job);
+        if (job.name === JOB.tokenWatch) return handleTokenWatch(job);
+        if (job.name === JOB.retention) return handleRetention(job);
+        if (job.name === JOB.igReconcile) return handleIgReconcile(job);
         return undefined;
       },
       { concurrency: 1 },
     ),
   );
 
-  // Crons (repetibles, idempotentes por jobId).
+  // Crons (repetibles, idempotentes por jobId). El driver `memory` no entiende
+  // patrones cron: se le pasa el intervalo equivalente.
+  const every = (ms: number, pattern: string) => (isMemoryDriver() ? { every: ms } : { pattern });
   const m = maintenanceQueue();
-  await m.add(JOB.igTokenRefresh, {}, { repeat: { pattern: '30 3 * * *' }, jobId: 'cron-ig-token-refresh' });
-  await m.add(JOB.cleanup, {}, { repeat: { pattern: '15 * * * *' }, jobId: 'cron-cleanup' });
+  const HOUR = 60 * 60 * 1000;
+  await m.add(JOB.igTokenRefresh, {}, { repeat: every(24 * HOUR, '30 3 * * *'), jobId: 'cron-ig-token-refresh' });
+  await m.add(JOB.cleanup, {}, { repeat: every(HOUR, '15 * * * *'), jobId: 'cron-cleanup' });
+  await m.add(JOB.windowWatch, {}, { repeat: every(10 * 60 * 1000, '*/10 * * * *'), jobId: 'cron-window-watch' });
+  await m.add(JOB.tokenWatch, {}, { repeat: every(24 * HOUR, '0 4 * * *'), jobId: 'cron-token-watch' });
+  await m.add(JOB.retention, {}, { repeat: every(24 * HOUR, '45 4 * * *'), jobId: 'cron-retention' });
+  await m.add(JOB.igReconcile, {}, { repeat: every(24 * HOUR, '20 5 * * *'), jobId: 'cron-ig-reconcile' });
 
   logger.info({ driver: env.QUEUE_DRIVER }, 'channels worker started');
 }

@@ -10,7 +10,22 @@ export function randomToken(len = 12): string {
   return out;
 }
 
-export type IdPrefix = 'sub' | 'ten' | 'tref' | 'conn' | 'rt' | 'ct' | 'msg' | 'dlv' | 'out' | 'med' | 'setup';
+export type IdPrefix =
+  | 'sub'
+  | 'ten'
+  | 'tref'
+  | 'conn'
+  | 'rt'
+  | 'ct'
+  | 'msg'
+  | 'dlv'
+  | 'out'
+  | 'med'
+  | 'setup'
+  | 'usg'
+  | 'idem'
+  | 'mem'
+  | 'cmt';
 
 /** Ids cortos y legibles con prefijo (`conn_ab12cd34ef56`). Nunca CUIDs en URLs. */
 export function newId(prefix: IdPrefix, len = 12): string {
