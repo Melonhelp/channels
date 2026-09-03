@@ -1,12 +1,13 @@
 {
-  "name": "melonhelp-channels-app",
+  "name": "@melonhelp/channels-console",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3200",
     "build": "next build",
     "start": "next start -p 3200",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

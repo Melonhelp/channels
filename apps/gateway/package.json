@@ -1,5 +1,5 @@
 {
-  "name": "melonhelp-channels-api",
+  "name": "@melonhelp/channels-gateway",
   "version": "0.1.0",
   "private": true,
   "description": "Melonhelp Channels — gateway de canales de mensajería (WhatsApp/Kapso, Instagram, Slack, Email) compartido por Tickets y Agents. Express + Prisma (MySQL) + BullMQ (Redis).",

@@ -6,3 +6,6 @@ dist/
 !.env.example
 *.log
 *.tsbuildinfo
+
+# Media store local (MEDIA_DIR)
+data/
