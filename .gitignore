@@ -9,3 +9,9 @@ dist/
 
 # Media store local (MEDIA_DIR)
 data/
+
+# Python
+__pycache__/
+*.pyc
+
+ee/
