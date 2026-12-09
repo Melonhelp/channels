@@ -12,6 +12,7 @@ import { getSessionToken } from "./session";
 import type {
   AdminAccess,
   AdminMetrics,
+  TelemetryStatus,
   AuditEntry,
   ChannelMessage,
   Connection,
@@ -127,6 +128,7 @@ function qs(params: Record<string, string | number | undefined | null>): string 
 export const api = {
   access: () => get<AdminAccess>("/admin/access"),
   metrics: () => get<AdminMetrics>("/admin/metrics"),
+  telemetry: () => get<TelemetryStatus>("/admin/telemetry"),
   providers: () =>
     get<{ providers: Provider[] }>("/admin/providers").then((r) => r?.providers ?? null),
   subscribers: () =>

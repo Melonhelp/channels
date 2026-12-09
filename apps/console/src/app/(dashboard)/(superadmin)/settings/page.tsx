@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-button";
 import { ApiDownCard } from "@/components/channels/api-down";
+import { SecurityUpdatesForm } from "@/components/telemetry/security-updates-form";
 import { ChannelIcon, CHANNEL_LABEL } from "@/components/channels/channel-badges";
 import { api } from "@/lib/api";
 import { getLocale } from "@/lib/i18n-server";
@@ -54,6 +55,11 @@ const ENV_DOCS: { key: string; es: string; en: string }[] = [
     en: "Signs sessions in password mode. The api and the console share the same value.",
   },
   {
+    key: "CHANNELS_TELEMETRY",
+    es: "Telemetría anónima (un reporte diario con versión y conteos). 0 la apaga; DO_NOT_TRACK=1 también.",
+    en: "Anonymous telemetry (one daily report with version and counts). 0 turns it off; so does DO_NOT_TRACK=1.",
+  },
+  {
     key: "PLATFORM_ADMIN_EMAILS",
     es: "Emails con acceso a esta consola (GET /admin/access), además de ADMIN_EMAIL. Separados por coma.",
     en: "Emails allowed into this console (GET /admin/access), besides ADMIN_EMAIL. Comma-separated.",
@@ -61,9 +67,10 @@ const ENV_DOCS: { key: string; es: string; en: string }[] = [
 ];
 
 export default async function SettingsPage() {
-  const [providers, access, locale] = await Promise.all([
+  const [providers, access, telemetry, locale] = await Promise.all([
     api.providers(),
     api.access(),
+    api.telemetry(),
     getLocale(),
   ]);
 
@@ -195,6 +202,55 @@ export default async function SettingsPage() {
             ))}
           </dl>
         </Card>
+
+        {telemetry && (
+          <Card className="p-5">
+            <div className="mb-1 flex items-center gap-2">
+              <h5 className="font-display text-base font-semibold text-fg-2">
+                {t(locale, "Telemetría anónima", "Anonymous telemetry")}
+              </h5>
+              {telemetry.enabled ? (
+                <Chip tone="success">{t(locale, "Encendida", "On")}</Chip>
+              ) : (
+                <Chip>{t(locale, "Apagada", "Off")}</Chip>
+              )}
+            </div>
+            <p className="mb-3 text-[12.5px] text-muted-foreground">
+              {telemetry.enabled
+                ? t(
+                    locale,
+                    "Una vez al día esta instalación envía el reporte de abajo, tal cual, a ",
+                    "Once a day this install sends the report below, as is, to ",
+                  )
+                : t(
+                    locale,
+                    "No se envía nada. Si la enciendes, este es el reporte diario que se mandaría a ",
+                    "Nothing is sent. If you turn it on, this is the daily report that would go to ",
+                  )}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11.5px]">{telemetry.endpoint}</code>
+              {t(
+                locale,
+                ". Sin contenido de mensajes, contactos, nombres ni credenciales. Se apaga con CHANNELS_TELEMETRY=0.",
+                ". No message content, contacts, names or credentials. Turn it off with CHANNELS_TELEMETRY=0.",
+              )}
+            </p>
+            {telemetry.report ? (
+              <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 text-[11.5px] leading-relaxed text-fg-3">
+                {JSON.stringify(telemetry.report, null, 2)}
+              </pre>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  locale,
+                  "Todavía no hay proyectos, así que no hay reporte.",
+                  "There are no projects yet, so there is no report.",
+                )}
+              </p>
+            )}
+          </Card>
+        )}
+
+        <SecurityUpdatesForm locale={locale} />
 
         <Card className="p-5">
           <h5 className="mb-1 font-display text-base font-semibold text-fg-2">

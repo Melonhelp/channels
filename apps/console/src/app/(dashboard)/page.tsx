@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Waypoints, Inbox, Truck, Ban, ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
 import { Topbar } from "@/components/layout/topbar";
@@ -7,6 +8,8 @@ import { Chip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-button";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { ApiDownCard } from "@/components/channels/api-down";
+import { SecurityUpdatesForm } from "@/components/telemetry/security-updates-form";
+import { SECURITY_UPDATES_COOKIE } from "@/lib/security-updates";
 import {
   ChannelIcon,
   CHANNEL_LABEL,
@@ -25,6 +28,7 @@ export default async function OverviewPage() {
   const access = await api.access();
   if (access && !access.isPlatformAdmin) redirect("/projects");
 
+  const showSecurityUpdates = !(await cookies()).get(SECURITY_UPDATES_COOKIE);
   const [metrics, providers, failed, dead, audit, locale] = await Promise.all([
     api.metrics(),
     api.providers(),
@@ -50,6 +54,10 @@ export default async function OverviewPage() {
       />
       <main className="flex-1 space-y-4 p-4 sm:p-6">
         {!metrics && <ApiDownCard locale={locale} />}
+
+        {metrics && (
+          <SecurityUpdatesForm locale={locale} dismissible hidden={!showSecurityUpdates} />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatTile

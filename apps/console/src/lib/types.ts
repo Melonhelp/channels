@@ -52,6 +52,13 @@ export type AdminAccess = {
   projects?: ProjectAccess[];
 };
 
+/** GET /admin/telemetry: si está encendida y el reporte exacto que se envía. */
+export type TelemetryStatus = {
+  enabled: boolean;
+  endpoint: string;
+  report: Record<string, unknown> | null;
+};
+
 export type AdminMetrics = {
   connections: {
     total: number;
