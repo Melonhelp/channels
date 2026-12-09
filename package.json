@@ -15,6 +15,7 @@
     "docs:check": "node scripts/check-docs-links.mjs",
     "spec:lint": "npx --yes @redocly/cli@latest lint --config spec/redocly.yaml",
     "spec:preview": "npx --yes @redocly/cli@latest preview-docs --config spec/redocly.yaml channels@v1",
+    "demo": "pnpm --filter @melonhelp/channels-gateway demo",
     "e2e": "pnpm --filter @melonhelp/channels-gateway e2e",
     "db:push": "pnpm --filter @melonhelp/channels-gateway db:push",
     "db:seed": "pnpm --filter @melonhelp/channels-gateway db:seed"

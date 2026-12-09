@@ -54,6 +54,9 @@ jobs:
       - name: Test
         run: pnpm -r test
 
+      - name: Demo (SQLite, no MySQL or Redis)
+        run: pnpm demo --once
+
   docs:
     name: docs links
     runs-on: ubuntu-latest

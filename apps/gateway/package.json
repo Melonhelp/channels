@@ -23,7 +23,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:studio": "prisma studio",
-    "e2e": "tsx --env-file=.env scripts/e2e-local.ts"
+    "e2e": "tsx --env-file=.env scripts/e2e-local.ts",
+    "demo": "tsx scripts/demo.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
