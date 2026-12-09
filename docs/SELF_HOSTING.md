@@ -78,6 +78,32 @@ open http://localhost:3200
 **Before connecting real accounts**, run the whole flow with `FAKE_PROVIDERS=1`: every provider
 returns fake ids without calling out, so connect, send, retry and replay work end to end.
 
+### Console login
+
+The stack starts with `AUTH_MODE=dev`: no login, fine on your own machine. As soon as the
+console is reachable from anywhere else, switch to a password in `.env`:
+
+```bash
+AUTH_MODE=password
+ADMIN_EMAIL=you@example.com
+ADMIN_PASSWORD=            # at least 12 characters
+SESSION_SECRET=            # openssl rand -hex 32
+```
+
+```bash
+docker compose up -d
+```
+
+The api checks the password and issues a session signed with `SESSION_SECRET`; the console
+keeps it in an httpOnly cookie and verifies it with the same secret. Sessions last 12 hours
+(`SESSION_TTL_HOURS`). After 10 failed attempts from one IP, login is blocked for 15 minutes.
+`AUTH_MODE=dev` never applies when `NODE_ENV=production`.
+
+If you already run an identity provider, use `AUTH_MODE=sso` instead: the api and the console
+verify its JWT against `SSO_JWKS_URL` with `JWT_ISSUER` and `JWT_AUDIENCE`, and the login button
+sends people to `ACCOUNTS_PUBLIC_URL`. The token's `email` claim must be in
+`PLATFORM_ADMIN_EMAILS`.
+
 ---
 
 ## Running without Docker
@@ -125,8 +151,9 @@ Full list with comments: [`.env.example`](../.env.example) (Compose) and
 | `TOKEN_ENCRYPTION_KEY` | ✅ | AES-256-GCM key (32 bytes hex) for provider credentials at rest. **Lose it and every connection must be reconnected.** |
 | `PUBLIC_URL` | ✅ | Public base URL of the gateway. This is where providers send webhooks and where OAuth redirects come back. No trailing slash. |
 | `APP_URL` / `APP_PUBLIC_URL` | ✅ | Public base URL of the console. |
-| `PLATFORM_ADMIN_EMAILS` | ✅ | Comma-separated admins allowed into `/admin`. |
-| `AUTH_MODE` | | Console auth: `dev` (no login, local only) or `sso`. |
+| `AUTH_MODE` | ✅ | Console login: `dev` (no login, never in production), `password` or `sso`. See [Console login](#console-login). |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `SESSION_SECRET` | with `password` | The console admin and the key that signs sessions. The console needs the same `SESSION_SECRET`. |
+| `PLATFORM_ADMIN_EMAILS` | | Extra admins allowed into `/admin` (with `sso`). `ADMIN_EMAIL` is always one. |
 | `QUEUE_DRIVER` | | `bullmq` (production) or `memory` (dev/tests). |
 | `DELIVERY_MAX_ATTEMPTS` | | Attempts before a delivery is marked `DEAD`. |
 | `RETENTION_DAYS` | | Days to keep event payloads, `raw` and outbound messages. Default `30`. |
