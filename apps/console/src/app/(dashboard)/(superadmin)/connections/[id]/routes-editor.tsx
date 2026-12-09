@@ -111,7 +111,6 @@ export function RoutesEditor({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[13px] font-semibold text-fg-2">{s.name}</span>
-                    <Chip tone="muted">{s.kind}</Chip>
                     {!s.active && (
                       <Chip tone="warning">{t(locale, "inactivo", "inactive")}</Chip>
                     )}

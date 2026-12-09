@@ -6,8 +6,8 @@ import { AppError } from './errors';
 /**
  * Cifrado simétrico para credenciales persistidas. AES-256-GCM, blob base64
  * [IV(12) | TAG(16) | CIPHERTEXT]. Key: TOKEN_ENCRYPTION_KEY (32 bytes hex).
- * Mismo layout que tickets/API (shared/token-crypto.ts) — compatible si se
- * comparte la key en una migración de datos.
+ * El layout es estable: otro servicio que comparta la key puede descifrar
+ * estos blobs (útil en una migración de datos).
  */
 const ALGO = 'aes-256-gcm';
 const IV_LEN = 12;

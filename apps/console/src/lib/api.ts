@@ -263,7 +263,6 @@ export function subscriberToProject(s: Subscriber): ProjectDetail {
     id: s.id,
     name: s.name,
     slug: s.slug ?? null,
-    kind: s.kind,
     ...(s.usage ? { usage: s.usage } : {}),
     active: s.active,
     keyPrefix: s.keyPrefix,

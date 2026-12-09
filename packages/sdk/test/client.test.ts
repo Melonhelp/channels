@@ -80,7 +80,7 @@ function newClient(replies: Reply[], options: Partial<ConstructorParameters<type
 describe('request plumbing', () => {
   it('sends the bearer token and hits the right URL', async () => {
     const { client, calls } = newClient([
-      { body: { project: { id: 'sub_1', name: 'Tickets' }, webhookUrl: null, usage: {} } },
+      { body: { project: { id: 'sub_1', name: 'Acme App' }, webhookUrl: null, usage: {} } },
     ]);
     const me = await client.me();
 

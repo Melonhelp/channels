@@ -38,15 +38,6 @@ enum ConnectionStatus {
   ERROR
 }
 
-/// Producto que consume los eventos. TICKETS/AGENTS son los de la suite; CUSTOM
-/// = cualquier tercero (Channels como plataforma). En la API pública un
-/// Subscriber se llama "project".
-enum SubscriberKind {
-  TICKETS
-  AGENTS
-  CUSTOM
-}
-
 enum MemberRole {
   OWNER
   ADMIN
@@ -81,7 +72,6 @@ enum OutboundStatus {
 /// webhook-timestamp, webhook-signature).
 model Subscriber {
   id               String         @id
-  kind             SubscriberKind @default(CUSTOM)
   name             String
   /// Slug público (URLs de la consola).
   slug             String?        @unique

@@ -148,7 +148,7 @@ export function SetupLinkDialog({
                 )}
                 {subscribers.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} · {s.kind}
+                    {s.name}
                   </option>
                 ))}
               </NativeSelect>

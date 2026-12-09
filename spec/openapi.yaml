@@ -2087,10 +2087,7 @@ components:
           example: sub_2f9a4c1b7e03
         name:
           type: string
-          example: Tickets
-        kind:
-          type: string
-          enum: [TICKETS, AGENTS, CUSTOM]
+          example: Acme App
         keyPrefix:
           type: string
           description: The `<prefix>` of your API key. Safe to log.

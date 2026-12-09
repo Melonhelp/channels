@@ -65,8 +65,8 @@ export default async function TenantDetailPage({
           <p className="mb-3 text-xs text-muted-foreground">
             {t(
               locale,
-              "Cómo identifica cada producto a este tenant (workspaceId de Agents, tenantId de Tickets…).",
-              "How each product identifies this tenant (Agents workspaceId, Tickets tenantId…).",
+              "Cómo identifica cada producto a este tenant (su workspaceId, tenantId…).",
+              "How each product identifies this tenant (its workspaceId, tenantId…).",
             )}
           </p>
           <div className="mb-4 flex flex-wrap gap-1.5">
@@ -130,7 +130,6 @@ export default async function TenantDetailPage({
                           <SubscriberChip
                             key={r.id}
                             name={r.subscriberName}
-                            kind={r.subscriberKind}
                             active={r.active}
                           />
                         ))}

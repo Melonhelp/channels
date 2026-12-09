@@ -20,7 +20,7 @@ interface TenantWithRels {
   name: string;
   slug: string;
   createdAt: Date;
-  refs: { subscriberId: string; externalRef: string; subscriber: { name: string; kind: string } }[];
+  refs: { subscriberId: string; externalRef: string; subscriber: { name: string } }[];
   _count: { connections: number };
 }
 
@@ -33,7 +33,6 @@ function tenantView(t: TenantWithRels) {
     refs: t.refs.map((r) => ({
       subscriberId: r.subscriberId,
       subscriberName: r.subscriber.name,
-      subscriberKind: r.subscriber.kind,
       externalRef: r.externalRef,
     })),
     counts: { connections: t._count.connections },
@@ -41,7 +40,7 @@ function tenantView(t: TenantWithRels) {
 }
 
 const INCLUDE = {
-  refs: { include: { subscriber: { select: { name: true, kind: true } } } },
+  refs: { include: { subscriber: { select: { name: true } } } },
   _count: { select: { connections: true } },
 } as const;
 

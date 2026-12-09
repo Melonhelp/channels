@@ -131,7 +131,7 @@ async function main(): Promise<void> {
 
   // ── 1. WhatsApp (Kapso) — onboarding hospedado fake ──────────────────────
   console.log('\n[WhatsApp / Kapso]');
-  const wa = await api('POST', '/v1/whatsapp/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://tickets.example/channels/whatsapp?kapso=connected' });
+  const wa = await api('POST', '/v1/whatsapp/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://app.example.com/channels/whatsapp?kapso=connected' });
   check(wa.status === 201 && wa.json?.url, 'setup-link creado', wa.json);
   const waFlow = await follow(wa.json.url);
   check(waFlow.finalUrl.includes('channels=connected') && waFlow.finalUrl.includes('connectionId='), 'onboarding completo → returnUrl con connectionId', waFlow);
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
 
   // ── 2. Instagram ─────────────────────────────────────────────────────────
   console.log('\n[Instagram]');
-  const ig = await api('POST', '/v1/instagram/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://tickets.example/channels/instagram?instagram=connected' });
+  const ig = await api('POST', '/v1/instagram/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://app.example.com/channels/instagram?instagram=connected' });
   check(ig.status === 201 && ig.json?.url, 'setup-link IG creado', ig.json);
   const igPage = await fetch(ig.json.url);
   const igHtml = await igPage.text();
@@ -245,7 +245,7 @@ async function main(): Promise<void> {
 
   // ── 3. Slack ─────────────────────────────────────────────────────────────
   console.log('\n[Slack]');
-  const sl = await api('POST', '/v1/slack/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://agents.example/channels?connected=SLACK' });
+  const sl = await api('POST', '/v1/slack/setup-links', { tenantRef: TENANT_REF, tenantName: 'E2E Tenant', returnUrl: 'https://app.example.com/channels?connected=SLACK' });
   check(sl.status === 201, 'setup-link Slack creado', sl.json);
   const slFlow = await follow(sl.json.url);
   check(slFlow.finalUrl.includes('channels=connected'), 'OAuth Slack fake → connected', slFlow);
@@ -310,7 +310,7 @@ async function main(): Promise<void> {
   const provs = await admin('GET', '/providers');
   check(provs.json?.providers?.length === 5, 'GET /admin/providers lista los 5 providers', provs.json);
   const subs = await admin('GET', '/subscribers');
-  check(subs.json?.subscribers?.length >= 2, 'GET /admin/subscribers', subs.json);
+  check(subs.json?.subscribers?.length >= 1, 'GET /admin/subscribers', subs.json);
   const disc = await admin('POST', `/connections/${slConnId}/disconnect`);
   check(disc.json?.connection?.status === 'DISCONNECTED', 'POST /admin/connections/:id/disconnect', disc.json);
   const cu = await waitForEvent((e) => e.type === 'connection.updated' && e.connection?.id === slConnId && e.change?.status === 'DISCONNECTED');
@@ -362,7 +362,7 @@ async function main(): Promise<void> {
   check(byCustomer.status === 200 && byCustomer.json?.connections?.length >= 2, 'GET /v1/connections?customer=<ref>', byCustomer.json?.connections?.length);
 
   // 6.5 Setup links genéricos: TTL 30 días, uno activo por (cliente, canal), revoke
-  const sl1 = await api('POST', '/v1/setup-links', { channel: 'instagram', customer: { ref: TENANT_REF, name: 'E2E Tenant' }, returnUrl: 'https://tickets.example/back', failureUrl: 'https://tickets.example/oops', language: 'es', theme: { primaryColor: '#123456', brandName: 'ACME' } });
+  const sl1 = await api('POST', '/v1/setup-links', { channel: 'instagram', customer: { ref: TENANT_REF, name: 'E2E Tenant' }, returnUrl: 'https://app.example.com/back', failureUrl: 'https://app.example.com/oops', language: 'es', theme: { primaryColor: '#123456', brandName: 'ACME' } });
   check(sl1.status === 201 && sl1.json?.id && sl1.json?.status === 'active', 'POST /v1/setup-links crea un link activo', sl1.json);
   const ttlDays = (new Date(sl1.json.expiresAt).getTime() - Date.now()) / (24 * 3600 * 1000);
   check(ttlDays > 29 && ttlDays <= 30, 'el setup link vive 30 días', ttlDays);
@@ -370,8 +370,8 @@ async function main(): Promise<void> {
   check(sl2.status === 201, 'segundo setup link del mismo canal creado', sl2.json);
   const sl1After = await api('GET', `/v1/setup-links/${sl1.json.id}`);
   check(sl1After.json?.setupLink?.status === 'revoked', 'crear otro link revoca el anterior (uno activo por cliente+canal)', sl1After.json?.setupLink);
-  const slPatch = await api('PATCH', `/v1/setup-links/${sl2.json.id}`, { returnUrl: 'https://tickets.example/otra' });
-  check(slPatch.json?.setupLink?.returnUrl === 'https://tickets.example/otra', 'PATCH /v1/setup-links/:id', slPatch.json?.setupLink);
+  const slPatch = await api('PATCH', `/v1/setup-links/${sl2.json.id}`, { returnUrl: 'https://app.example.com/otra' });
+  check(slPatch.json?.setupLink?.returnUrl === 'https://app.example.com/otra', 'PATCH /v1/setup-links/:id', slPatch.json?.setupLink);
   const themedPage = await fetch(sl2.json.url).then((r) => r.text());
   check(themedPage.includes('instagram') || themedPage.includes('Instagram'), 'la página hospedada del link renderiza');
   const slRevoke = await api('POST', `/v1/setup-links/${sl2.json.id}/revoke`);

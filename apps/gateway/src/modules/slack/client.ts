@@ -1,6 +1,6 @@
 /**
- * Cliente de la Web API de Slack (app propia de Channels — NO la app rica de
- * Tickets). Todo con `fetch`: sin @slack/bolt.
+ * Cliente de la Web API de Slack (app propia de Channels). Todo con `fetch`:
+ * sin @slack/bolt.
  *
  * Un bot token (`xoxb-…`) por workspace conectado; se guarda cifrado en
  * `Connection.credentials.botToken`. Con FAKE_PROVIDERS=1 nada sale a la red.

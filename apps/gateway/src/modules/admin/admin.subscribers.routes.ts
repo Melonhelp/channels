@@ -17,7 +17,6 @@ import { prisma } from '../../shared/prisma';
 import { writeAudit } from './admin.audit';
 
 const CreateSchema = z.object({
-  kind: z.enum(['TICKETS', 'AGENTS', 'CUSTOM']),
   name: z.string().min(1).max(200),
   webhookUrl: z.string().url().optional(),
   slug: z.string().min(1).max(80).optional(),
@@ -42,7 +41,6 @@ const MemberSchema = z.object({
 export function publicSubscriber(s: Subscriber) {
   return {
     id: s.id,
-    kind: s.kind,
     name: s.name,
     slug: s.slug,
     keyPrefix: s.keyPrefix,
@@ -136,7 +134,6 @@ export function adminSubscribersRoutes(): Router {
       const sub = await prisma.subscriber.create({
         data: {
           id: newId('sub'),
-          kind: body.kind,
           name: body.name,
           slug: body.slug ? slugify(body.slug) : null,
           keyPrefix: key.prefix,
@@ -145,7 +142,7 @@ export function adminSubscribersRoutes(): Router {
           webhookSecret: encrypt(secret),
         },
       });
-      await writeAudit(req, 'subscriber.create', sub.id, { kind: sub.kind, name: sub.name });
+      await writeAudit(req, 'subscriber.create', sub.id, { name: sub.name });
       res.status(201).json({ subscriber: publicSubscriber(sub), apiKey: key.plaintext, webhookSecret: secret });
     }),
   );

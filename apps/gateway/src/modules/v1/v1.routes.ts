@@ -38,7 +38,6 @@ export function v1Routes(): Router {
         project: {
           id: sub.id,
           name: sub.name,
-          kind: sub.kind,
           slug: sub.slug,
           keyPrefix: sub.keyPrefix,
           active: sub.active,

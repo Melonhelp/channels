@@ -1,7 +1,7 @@
 import { Camera, Hash, Mail, MessageCircle, type LucideIcon } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
-import type { ChannelKey, ConnectionStatus, DeliveryStatus, SubscriberKind } from "@/lib/types";
+import type { ChannelKey, ConnectionStatus, DeliveryStatus } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
 
 /** Lucide dejó de traer íconos de marca: usamos equivalentes genéricos. */
@@ -123,23 +123,15 @@ export function DeliveryStatusChip({
   );
 }
 
-const KIND_TONE: Record<SubscriberKind, "default" | "info" | "muted"> = {
-  TICKETS: "info",
-  AGENTS: "default",
-  CUSTOM: "muted",
-};
-
 export function SubscriberChip({
   name,
-  kind,
   active = true,
 }: {
   name: string;
-  kind: SubscriberKind;
   active?: boolean;
 }) {
   return (
-    <Chip tone={active ? KIND_TONE[kind] ?? "muted" : "muted"} className={active ? "" : "opacity-60"}>
+    <Chip tone={active ? "default" : "muted"} className={active ? "" : "opacity-60"}>
       {name}
     </Chip>
   );

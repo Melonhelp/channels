@@ -20,7 +20,6 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { NativeSelect } from "@/components/ui/native-select";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
   Dialog,
@@ -41,9 +40,7 @@ import { UsageStat } from "@/components/projects/project-badges";
 import { useLocale } from "@/components/i18n";
 import { t } from "@/lib/i18n";
 import { dateTime } from "@/lib/format";
-import type { Subscriber, SubscriberKind } from "@/lib/types";
-
-const KINDS: SubscriberKind[] = ["TICKETS", "AGENTS", "CUSTOM"];
+import type { Subscriber } from "@/lib/types";
 
 /** Secreto mostrado una sola vez (apiKey o webhookSecret). */
 type Secret = { title: string; values: { label: string; value: string }[] };
@@ -55,7 +52,6 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
 
   // Alta
   const [createOpen, setCreateOpen] = useState(false);
-  const [kind, setKind] = useState<SubscriberKind>("TICKETS");
   const [name, setName] = useState("");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [creating, setCreating] = useState(false);
@@ -78,7 +74,6 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
     }
     setCreating(true);
     const res = await createSubscriberAction({
-      kind,
       name: name.trim(),
       webhookUrl: webhookUrl.trim() || undefined,
     });
@@ -200,31 +195,18 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
               <DialogDescription>
                 {t(
                   locale,
-                  "Un producto que consume los eventos de los canales (Tickets, Agents o uno propio).",
-                  "A product that consumes channel events (Tickets, Agents or a custom one).",
+                  "Un producto que consume los eventos de los canales.",
+                  "A product that consumes channel events.",
                 )}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label>{t(locale, "Tipo", "Kind")}</Label>
-                <NativeSelect
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as SubscriberKind)}
-                >
-                  {KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-              <div className="space-y-1.5">
                 <Label>{t(locale, "Nombre", "Name")}</Label>
                 <Input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Melonhelp Tickets"
+                  placeholder="Acme App"
                   autoFocus
                 />
               </div>
@@ -268,7 +250,6 @@ export function SubscribersManager({ subscribers }: { subscribers: Subscriber[] 
                   <td className="max-w-[220px] px-4 py-3">
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium text-fg-2">{s.name}</span>
-                      <Chip tone="muted">{s.kind}</Chip>
                     </div>
                     {/* Fecha local: puede diferir entre server y browser (TZ) → no romper la hidratación. */}
                     <span className="text-xs text-muted-foreground" suppressHydrationWarning>

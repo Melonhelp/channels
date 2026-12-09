@@ -44,8 +44,8 @@ export default async function OverviewPage() {
         title={t(locale, "Resumen", "Overview")}
         subtitle={t(
           locale,
-          "Estado de los canales compartidos por Tickets y Agents",
-          "Status of the channels shared by Tickets and Agents",
+          "Estado de los canales compartidos por los proyectos",
+          "Status of the channels shared by your projects",
         )}
       />
       <main className="flex-1 space-y-4 p-4 sm:p-6">

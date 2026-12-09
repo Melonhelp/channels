@@ -13,7 +13,7 @@ import { useLocale } from "@/components/i18n";
 import { t } from "@/lib/i18n";
 import type { Subscriber } from "@/lib/api";
 
-/** Alta de una referencia externa (id del tenant en Tickets/Agents). */
+/** Alta de una referencia externa (id del tenant en el sistema del suscriptor). */
 export function AddRefForm({
   tenantId,
   subscribers,
@@ -58,7 +58,7 @@ export function AddRefForm({
           )}
           {subscribers.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name} · {s.kind}
+              {s.name}
             </option>
           ))}
         </NativeSelect>

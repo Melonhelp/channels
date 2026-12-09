@@ -1,14 +1,12 @@
 name: melon-channels
 
-# Full local stack for Melonhelp Channels (webhook gateway + outbox shared by
-# Tickets/Agents). Prod-like containers, tuned for local testing: DEV_AUTH lets
+# Full local stack for Melonhelp Channels (webhook gateway + outbox). Prod-like containers, tuned for local testing: DEV_AUTH lets
 # the console (app) talk to the api without a real SSO login, and
 # FAKE_PROVIDERS=1 lets you exercise onboarding/send flows with no Kapso/Meta/
 # Slack/Resend accounts at all.
 #
 #   docker compose up --build -d
 #   docker compose exec api npm run db:seed   # once: prints CHANNELS_API_KEY
-#                                              # for TICKETS and AGENTS
 #   open http://localhost:3200                # console
 #   curl http://localhost:4200/health          # api
 #

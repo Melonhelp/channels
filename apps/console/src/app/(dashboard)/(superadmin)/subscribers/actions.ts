@@ -2,11 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { apiMutate } from "@/lib/api";
-import type { Subscriber, SubscriberKind } from "@/lib/api";
+import type { Subscriber } from "@/lib/api";
 
 /** Alta de suscriptor. Devuelve la apiKey y el webhookSecret UNA sola vez. */
 export async function createSubscriberAction(input: {
-  kind: SubscriberKind;
   name: string;
   webhookUrl?: string;
 }): Promise<{

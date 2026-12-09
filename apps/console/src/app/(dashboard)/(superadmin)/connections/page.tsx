@@ -109,7 +109,6 @@ export default async function ConnectionsPage({
                           <SubscriberChip
                             key={r.id}
                             name={r.subscriberName}
-                            kind={r.subscriberKind}
                             active={r.active}
                           />
                         ))}

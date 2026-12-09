@@ -14,7 +14,6 @@ export type ConnectionStatus =
   | "EXPIRED"
   | "DISCONNECTED"
   | "ERROR";
-export type SubscriberKind = "TICKETS" | "AGENTS" | "CUSTOM";
 export type DeliveryStatus = "PENDING" | "DELIVERED" | "FAILED" | "DEAD";
 export type ProviderKey = "KAPSO" | "EVOLUTION" | "INSTAGRAM" | "SLACK" | "RESEND";
 export type MessageDirection = "inbound" | "echo" | "outbound";
@@ -91,7 +90,6 @@ export type Provider = {
 
 export type Subscriber = {
   id: string;
-  kind: SubscriberKind;
   name: string;
   keyPrefix: string;
   webhookUrl: string | null;
@@ -107,7 +105,6 @@ export type Subscriber = {
 export type TenantRef = {
   subscriberId: string;
   subscriberName: string;
-  subscriberKind: SubscriberKind;
   externalRef: string;
 };
 
@@ -124,7 +121,6 @@ export type ConnectionRoute = {
   id: string;
   subscriberId: string;
   subscriberName: string;
-  subscriberKind: SubscriberKind;
   active: boolean;
   config: { debounceSeconds?: number; webhookUrl?: string } | null;
 };
@@ -223,7 +219,6 @@ export type ProjectSummary = {
   id: string;
   name: string;
   slug: string | null;
-  kind: SubscriberKind;
   usage?: ProjectUsage;
   /** Rol del usuario logueado; ausente para el superadmin de plataforma. */
   role?: MemberRole | null;

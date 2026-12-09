@@ -39,7 +39,6 @@ export type ISODateString = string;
 export interface Project {
   id: string;
   name: string;
-  kind: string;
   keyPrefix: string;
   active: boolean;
   createdAt: ISODateString;

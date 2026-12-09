@@ -5,7 +5,7 @@ import { apiMutate } from "@/lib/api";
 
 /**
  * Vincula el tenant de channels con su id en un producto suscriptor
- * (p. ej. el workspaceId de Agents o el tenantId de Tickets).
+ * (p. ej. su workspaceId o tenantId).
  */
 export async function addTenantRefAction(
   tenantId: string,

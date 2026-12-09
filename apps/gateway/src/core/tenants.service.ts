@@ -1,8 +1,8 @@
 /**
  * Tenants de Channels y su mapeo por suscriptor (TenantRef).
  *
- * Un producto habla de SU tenant (`externalRef`: publicId en Tickets, workspaceId
- * en Agents). Acá lo resolvemos al Tenant de Channels, creándolo si es la primera
+ * Un producto habla de SU tenant (`externalRef`: su publicId, workspaceId, etc.).
+ * Acá lo resolvemos al Tenant de Channels, creándolo si es la primera
  * vez. El slug se deriva del nombre y se desambigua con sufijos.
  */
 import type { Tenant } from '@prisma/client';

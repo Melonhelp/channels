@@ -44,14 +44,13 @@ const SendSchema = z.object({
   text: z.string().min(1).max(20_000),
 });
 
-type RouteWithSub = Route & { subscriber: Pick<Subscriber, 'name' | 'kind'> };
+type RouteWithSub = Route & { subscriber: Pick<Subscriber, 'name'> };
 
 function routeView(r: RouteWithSub) {
   return {
     id: r.id,
     subscriberId: r.subscriberId,
     subscriberName: r.subscriber.name,
-    subscriberKind: r.subscriber.kind,
     active: r.active,
     config: r.config ?? {},
     webhookUrl: r.webhookUrl,
@@ -61,7 +60,7 @@ function routeView(r: RouteWithSub) {
 async function loadRoutes(connectionId: string) {
   const routes = await prisma.route.findMany({
     where: { connectionId },
-    include: { subscriber: { select: { name: true, kind: true } } },
+    include: { subscriber: { select: { name: true } } },
     orderBy: { createdAt: 'asc' },
   });
   return routes.map(routeView);
@@ -118,7 +117,7 @@ export function adminConnectionsRoutes(): Router {
         take: 200,
         include: {
           tenant: { select: { name: true } },
-          routes: { include: { subscriber: { select: { name: true, kind: true } } } },
+          routes: { include: { subscriber: { select: { name: true } } } },
         },
       });
 
@@ -141,7 +140,7 @@ export function adminConnectionsRoutes(): Router {
         where: { id },
         include: {
           tenant: { select: { id: true, name: true, slug: true } },
-          routes: { include: { subscriber: { select: { name: true, kind: true } } } },
+          routes: { include: { subscriber: { select: { name: true } } } },
         },
       });
       if (!conn) throw new AppError('NOT_FOUND', 'connection_not_found');
