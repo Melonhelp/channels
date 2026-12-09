@@ -82,6 +82,10 @@ returns fake ids without calling out, so connect, send, retry and replay work en
 
 ## Running without Docker
 
+To look around without installing anything, `pnpm demo` runs the gateway on SQLite with an
+in-memory queue and fake providers (see the [quickstart](./QUICKSTART.md)). SQLite is for the
+demo only: production runs on MySQL.
+
 You need MySQL on `localhost:3306` and Redis on `localhost:6379`.
 
 ```bash
@@ -126,7 +130,7 @@ Full list with comments: [`.env.example`](../.env.example) (Compose) and
 | `QUEUE_DRIVER` | | `bullmq` (production) or `memory` (dev/tests). |
 | `DELIVERY_MAX_ATTEMPTS` | | Attempts before a delivery is marked `DEAD`. |
 | `RETENTION_DAYS` | | Days to keep event payloads, `raw` and outbound messages. Default `30`. |
-| `FAKE_PROVIDERS` | | `1` = no outbound provider calls, fake ids. |
+| `FAKE_PROVIDERS` | | `1` = no outbound provider calls, fake ids. Outside production, empty provider secrets and `TOKEN_ENCRYPTION_KEY` fall back to public test values. |
 | `KAPSO_*`, `EVOLUTION_*`, `INSTAGRAM_*`, `SLACK_*`, `RESEND_*`, `EMAIL_*` | | Per provider. **Each is optional** — without its config that channel simply is not mounted, and the rest of the gateway starts fine. |
 
 `GET /admin/providers` shows which channels are configured and which are missing what.

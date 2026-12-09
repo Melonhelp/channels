@@ -50,6 +50,21 @@ absorbs all of it.
   project, thousands of connected accounts, per-connection routing and event filters.
 - **Actually self-hostable.** Apache 2.0, `docker compose up`, nothing behind a flag, no quotas.
 
+## Try it in one command
+
+No Docker, no database server, no accounts. Node 20+ is enough:
+
+```bash
+git clone https://github.com/melonhelp/channels && cd channels
+corepack enable && pnpm install
+pnpm demo
+```
+
+`pnpm demo` starts the real gateway on SQLite with an in-memory queue and simulated providers.
+It connects one fake account per channel, sends the webhook each provider would send (Kapso,
+Instagram, Slack, Resend), signed the way they sign it, and prints the normalized event your
+webhook receives next to it. Then it keeps running with an API key you can `curl`.
+
 ## 60-second quickstart
 
 ```bash

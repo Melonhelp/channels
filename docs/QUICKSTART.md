@@ -8,6 +8,19 @@ without a single real account. When you are ready for real accounts, see
 
 ---
 
+## 0. See it work first (optional)
+
+```bash
+git clone https://github.com/melonhelp/channels && cd channels
+corepack enable && pnpm install
+pnpm demo
+```
+
+This runs the real gateway on SQLite, with an in-memory queue and simulated providers: no
+Docker, no MySQL, no Redis, no accounts. It prints the raw webhook of each provider next to the
+normalized event, then keeps running with an API key you can use for steps 2 to 5. The database
+lives in `apps/gateway/.demo` and is reset on every run. `pnpm demo --once` exits when done.
+
 ## 1. Get a gateway and an API key
 
 ### With Docker
