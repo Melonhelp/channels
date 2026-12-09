@@ -18,6 +18,7 @@ import { requireConsoleAuth } from '../../middleware/console-auth';
 import { AppError } from '../../shared/errors';
 import { queryString, wrap } from '../../shared/http';
 import { prisma } from '../../shared/prisma';
+import { telemetryRoutes } from '../telemetry/telemetry.routes';
 import { ThemeSchema } from '../v1/v1.setup-links.routes';
 
 import { writeAudit } from './admin.audit';
@@ -189,6 +190,7 @@ export function adminRoutes(): Router {
   router.use(adminTenantsRoutes());
   router.use(adminConnectionsRoutes());
   router.use(adminDeliveriesRoutes());
+  router.use(telemetryRoutes());
 
   router.get(
     '/audit',

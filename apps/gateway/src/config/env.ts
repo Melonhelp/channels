@@ -74,6 +74,13 @@ const EnvSchema = z.object({
 
   /// Cuánto antes del cierre de la ventana de 24h se emite conversation.window_expiring.
   WINDOW_EXPIRING_LEAD_MS: z.coerce.number().int().min(60_000).default(2 * 60 * 60 * 1000),
+
+  // Telemetría anónima: un reporte diario con la versión y conteos, sin
+  // contenido. Se apaga con CHANNELS_TELEMETRY=0 o DO_NOT_TRACK=1.
+  // Ver docs/TELEMETRY.md.
+  CHANNELS_TELEMETRY: z.string().default('1'),
+  DO_NOT_TRACK: bool,
+  TELEMETRY_URL: z.string().url().default('https://telemetry.melonhelp.com'),
 });
 
 /**
@@ -98,6 +105,7 @@ export const FAKE_PROVIDER_DEFAULTS = {
 export type Env = z.infer<typeof EnvSchema> & {
   isProd: boolean;
   devAuth: boolean;
+  telemetry: boolean;
   platformAdminEmails: string[];
 };
 
@@ -136,6 +144,11 @@ export function loadEnv(): Env {
     isProd: e.NODE_ENV === 'production',
     // DEV_AUTH nunca en producción, pase lo que pase en el .env.
     devAuth: e.NODE_ENV !== 'production' && (e.DEV_AUTH || e.AUTH_MODE === 'dev'),
+    telemetry:
+      e.NODE_ENV !== 'test' &&
+      !e.DO_NOT_TRACK &&
+      !['0', 'false', 'off', 'no'].includes(e.CHANNELS_TELEMETRY.trim().toLowerCase()),
+    TELEMETRY_URL: e.TELEMETRY_URL.replace(/\/+$/, ''),
     // En modo password el administrador definido por env es superadmin.
     platformAdminEmails: [
       ...e.PLATFORM_ADMIN_EMAILS.split(','),

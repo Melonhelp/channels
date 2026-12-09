@@ -194,6 +194,8 @@ async function main(): Promise<void> {
     WORKER_INLINE: '1',
     FAKE_PROVIDERS: '1',
     AUTH_MODE: 'dev',
+    // La base de la demo se borra en cada corrida: no hay instalación que contar.
+    CHANNELS_TELEMETRY: '0',
     PORT: String(PORT),
     PUBLIC_URL: API,
     MEDIA_DIR: path.join(DEMO_DIR, 'media'),

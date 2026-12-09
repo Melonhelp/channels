@@ -74,6 +74,7 @@ export const JOB = {
   tokenWatch: 'token-watch', // connection.token_expiring / token_expired
   retention: 'retention', // purga por RETENTION_DAYS
   igReconcile: 'ig-reconcile', // Instagram: reconciliación nocturna vía Conversations API
+  telemetry: 'telemetry', // reporte anónimo diario (docs/TELEMETRY.md)
 } as const;
 
 /** BullMQ no acepta ':' en jobIds custom (salvo el formato de repetibles). */
