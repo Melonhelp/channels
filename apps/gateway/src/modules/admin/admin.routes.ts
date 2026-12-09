@@ -14,7 +14,7 @@ import { findProvider } from '../../core/providers/registry';
 import { createSetupSession, publicSetupLink, revokeSetupSession, type SetupTheme } from '../../core/setup.service';
 import { isPlatformAdmin, requirePlatformAdmin } from '../../middleware/platform-admin';
 import { projectsOf } from '../../middleware/project-access';
-import { requireSsoAuth } from '../../middleware/sso-auth';
+import { requireConsoleAuth } from '../../middleware/console-auth';
 import { AppError } from '../../shared/errors';
 import { queryString, wrap } from '../../shared/http';
 import { prisma } from '../../shared/prisma';
@@ -83,7 +83,7 @@ function zero<T extends string>(keys: readonly T[]): Record<T, number> {
 
 export function adminRoutes(): Router {
   const router = Router();
-  router.use(requireSsoAuth);
+  router.use(requireConsoleAuth);
 
   // Sin gate: la consola pregunta "¿qué soy?" antes de renderizar. Un usuario
   // que no es superadmin puede igual ser miembro de uno o más proyectos.

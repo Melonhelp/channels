@@ -5,11 +5,13 @@
  *   /oauth/*                      — callbacks OAuth (Instagram, Slack)
  *   /connect/:channel/:token      — páginas hospedadas de onboarding (setup links)
  *   /v1/*                         — API pública para suscriptores (API key)
- *   /admin/*                      — consola superadmin (SSO + PLATFORM_ADMIN_EMAILS)
+ *   /auth/login                   — login de la consola (AUTH_MODE=password)
+ *   /admin/*                      — consola superadmin (sesión + PLATFORM_ADMIN_EMAILS)
  */
 import type { Express } from 'express';
 
 import { adminRoutes } from './modules/admin/admin.routes';
+import { authRoutes } from './modules/auth/auth.routes';
 import { connectRoutes } from './modules/connect/connect.routes';
 import { emailWebhookRoutes } from './modules/email/email.routes';
 import { healthRoutes } from './modules/health/health.routes';
@@ -34,5 +36,6 @@ export function mountRoutes(app: Express): void {
   app.use('/connect', connectRoutes()); // GET /connect/:channel/:token (hosted onboarding)
 
   app.use('/v1', v1Routes());
+  app.use('/auth', authRoutes());
   app.use('/admin', adminRoutes());
 }

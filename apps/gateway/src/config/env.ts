@@ -20,10 +20,18 @@ const EnvSchema = z.object({
     .optional(),
   WORKER_INLINE: bool,
 
-  // SSO (consola)
+  // Login de la consola. `password`: un usuario administrador definido por env
+  // (ADMIN_EMAIL + ADMIN_PASSWORD) y una sesión firmada con SESSION_SECRET.
+  // `sso`: un JWT emitido por tu proveedor de identidad, verificado con su JWKS.
+  // `dev`: sin login (igual que DEV_AUTH=1); nunca aplica en producción.
+  AUTH_MODE: z.enum(['password', 'sso', 'dev']).default('password'),
+  ADMIN_EMAIL: z.string().email().optional(),
+  ADMIN_PASSWORD: z.string().min(12, 'ADMIN_PASSWORD debe tener al menos 12 caracteres').optional(),
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres').optional(),
+  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
   SSO_JWKS_URL: z.string().url().default('http://localhost:8005/.well-known/jwks.json'),
-  JWT_ISSUER: z.string().default('https://accounts.melonhelp.com'),
-  JWT_AUDIENCE: z.string().default('melonhelp-suite'),
+  JWT_ISSUER: z.string().default('melonhelp-channels'),
+  JWT_AUDIENCE: z.string().default('melonhelp-channels'),
   SESSION_COOKIE: z.string().default('mh_session'),
   DEV_AUTH: bool,
   PLATFORM_ADMIN_EMAILS: z.string().default(''),
@@ -127,8 +135,12 @@ export function loadEnv(): Env {
     APP_URL: e.APP_URL.replace(/\/+$/, ''),
     isProd: e.NODE_ENV === 'production',
     // DEV_AUTH nunca en producción, pase lo que pase en el .env.
-    devAuth: e.NODE_ENV !== 'production' && e.DEV_AUTH,
-    platformAdminEmails: e.PLATFORM_ADMIN_EMAILS.split(',')
+    devAuth: e.NODE_ENV !== 'production' && (e.DEV_AUTH || e.AUTH_MODE === 'dev'),
+    // En modo password el administrador definido por env es superadmin.
+    platformAdminEmails: [
+      ...e.PLATFORM_ADMIN_EMAILS.split(','),
+      ...(e.AUTH_MODE === 'password' && e.ADMIN_EMAIL ? [e.ADMIN_EMAIL] : []),
+    ]
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   };

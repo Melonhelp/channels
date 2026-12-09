@@ -4,7 +4,7 @@ import { loadEnv } from '../config/env';
 
 /**
  * Superadmin de plataforma: se concede SOLO por env (PLATFORM_ADMIN_EMAILS).
- * Nadie puede auto-promoverse; la identidad la da el SSO, la autorización es local.
+ * Nadie puede auto-promoverse; la identidad la da el login de la consola, la autorización es local.
  */
 export function isPlatformAdmin(req: Request): boolean {
   const env = loadEnv();

@@ -193,7 +193,7 @@ async function main(): Promise<void> {
     QUEUE_DRIVER: 'memory',
     WORKER_INLINE: '1',
     FAKE_PROVIDERS: '1',
-    DEV_AUTH: '1',
+    AUTH_MODE: 'dev',
     PORT: String(PORT),
     PUBLIC_URL: API,
     MEDIA_DIR: path.join(DEMO_DIR, 'media'),
