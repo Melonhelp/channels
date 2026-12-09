@@ -12,6 +12,8 @@
  */
 import { createHmac } from 'node:crypto';
 
+import { FAKE_PROVIDER_DEFAULTS as FAKE } from '../src/config/env';
+
 const API = process.env.API_URL ?? process.env.PUBLIC_URL ?? 'http://localhost:4200';
 const KEY = process.env.CHANNELS_API_KEY ?? '';
 const DUMMY = process.env.DUMMY_URL ?? 'http://localhost:4299';
@@ -139,7 +141,7 @@ async function main(): Promise<void> {
   const pnid: string = waConn?.externalId;
 
   // webhook Kapso firmado
-  const kapsoSecret = process.env.KAPSO_WEBHOOK_SECRET ?? '';
+  const kapsoSecret = process.env.KAPSO_WEBHOOK_SECRET || FAKE.KAPSO_WEBHOOK_SECRET;
   const inboundEv = {
     phone_number_id: pnid,
     conversation: { phone_number: '+56 9 1111 1111', contact_name: 'Cliente E2E' },
@@ -225,11 +227,11 @@ async function main(): Promise<void> {
   const igAcc = (await api('GET', `/v1/instagram/accounts/${igConnId}`)).json;
   check(igAcc?.account?.status === 'ACTIVE' && igAcc.account.channel === 'instagram', 'cuenta IG ACTIVE', igAcc);
   const igUserId: string = igAcc?.account?.externalId;
-  const igSecret = process.env.INSTAGRAM_APP_SECRET ?? '';
+  const igSecret = process.env.INSTAGRAM_APP_SECRET || FAKE.INSTAGRAM_APP_SECRET;
   const igBody = JSON.stringify({ object: 'instagram', entry: [{ id: igUserId, time: Date.now(), changes: [{ field: 'messages', value: { sender: { id: '9001' }, recipient: { id: igUserId }, timestamp: Date.now(), message: { mid: 'mid.e2e.1', text: 'hola por instagram' } } }] }] });
   const igSt = await fetch(`${API}/webhooks/instagram`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${hmacHex(igSecret, igBody)}` }, body: igBody }).then((r) => r.status);
   check(igSt === 200, 'webhook IG firmado aceptado', igSt);
-  const verify = await fetch(`${API}/webhooks/instagram?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN ?? '')}&hub.challenge=abc123`);
+  const verify = await fetch(`${API}/webhooks/instagram?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN || FAKE.INSTAGRAM_WEBHOOK_VERIFY_TOKEN)}&hub.challenge=abc123`);
   check(verify.status === 200 && (await verify.text()) === 'abc123', 'GET verify de Meta devuelve el challenge');
   const igEv = await waitForEvent((e) => e.connection?.id === igConnId && e.type === 'message.received');
   check(igEv?.message?.text === 'hola por instagram' && igEv?.contact?.name, 'DM IG entregado con perfil del peer', igEv);
@@ -250,7 +252,7 @@ async function main(): Promise<void> {
   const slConnId = new URL(slFlow.finalUrl).searchParams.get('connectionId') ?? '';
   const slConn = (await api('GET', `/v1/connections/${slConnId}`)).json?.connection;
   const teamId: string = slConn?.externalId;
-  const slSecret = process.env.SLACK_SIGNING_SECRET ?? '';
+  const slSecret = process.env.SLACK_SIGNING_SECRET || FAKE.SLACK_SIGNING_SECRET;
   const ts = String(Math.floor(Date.now() / 1000));
   const slBody = JSON.stringify({ type: 'event_callback', team_id: teamId, event_id: 'Ev1', event: { type: 'message', channel: 'C123', user: 'U777', text: 'hola desde slack', ts: `${ts}.000100` } });
   const slSt = await fetch(`${API}/webhooks/slack/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-slack-request-timestamp': ts, 'x-slack-signature': `v0=${hmacHex(slSecret, `v0:${ts}:${slBody}`)}` }, body: slBody }).then((r) => r.status);
@@ -268,7 +270,7 @@ async function main(): Promise<void> {
   check(em.status === 201 && em.json?.connection?.externalId?.includes('@'), 'dirección de email creada', em.json);
   const address: string = em.json.connection.externalId;
   const emConnId: string = em.json.connection.id;
-  const svixSecret = process.env.RESEND_WEBHOOK_SECRET ?? '';
+  const svixSecret = process.env.RESEND_WEBHOOK_SECRET || FAKE.RESEND_WEBHOOK_SECRET;
   const svixKey = Buffer.from(svixSecret.replace(/^whsec_/, ''), 'base64');
   const emBody = JSON.stringify({ type: 'email.received', data: { email_id: 'em_e2e_1', email: { from: 'Cliente <cliente@example.com>', to: [address], subject: 'Necesito ayuda', text: 'cuerpo del correo', message_id: '<m1@example.com>', headers: { from: 'Cliente <cliente@example.com>' } } } });
   const svixId = 'msg_e2e';

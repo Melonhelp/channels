@@ -68,6 +68,25 @@ const EnvSchema = z.object({
   WINDOW_EXPIRING_LEAD_MS: z.coerce.number().int().min(60_000).default(2 * 60 * 60 * 1000),
 });
 
+/**
+ * Valores de prueba que se usan cuando FAKE_PROVIDERS=1 y no estamos en
+ * producción, para que `pnpm demo`, el E2E y un `.env` recién copiado funcionen
+ * sin configurar nada a mano. Son públicos: nunca sirven fuera del modo fake.
+ */
+export const FAKE_PROVIDER_DEFAULTS = {
+  TOKEN_ENCRYPTION_KEY: '00000000000000000000000000000000000000000000000000000000000000ff',
+  KAPSO_API_KEY: 'fake-kapso-api-key',
+  KAPSO_WEBHOOK_SECRET: 'fake-kapso-webhook-secret',
+  INSTAGRAM_APP_ID: 'fake-instagram-app',
+  INSTAGRAM_APP_SECRET: 'fake-instagram-app-secret',
+  INSTAGRAM_WEBHOOK_VERIFY_TOKEN: 'fake-instagram-verify-token',
+  SLACK_CLIENT_ID: 'fake-slack-client-id',
+  SLACK_CLIENT_SECRET: 'fake-slack-client-secret',
+  SLACK_SIGNING_SECRET: 'fake-slack-signing-secret',
+  RESEND_API_KEY: 're_fake',
+  RESEND_WEBHOOK_SECRET: 'whsec_ZmFrZS1yZXNlbmQtd2ViaG9vay1zZWNyZXQ=',
+} as const;
+
 export type Env = z.infer<typeof EnvSchema> & {
   isProd: boolean;
   devAuth: boolean;
@@ -89,6 +108,19 @@ export function loadEnv(): Env {
     throw new Error('Invalid environment variables');
   }
   const e = parsed.data;
+  if (e.FAKE_PROVIDERS && e.NODE_ENV !== 'production') {
+    const filled: string[] = [];
+    for (const [k, v] of Object.entries(FAKE_PROVIDER_DEFAULTS) as [keyof typeof FAKE_PROVIDER_DEFAULTS, string][]) {
+      if (!e[k]) {
+        (e as Record<string, unknown>)[k] = v;
+        filled.push(k);
+      }
+    }
+    if (filled.length && e.NODE_ENV !== 'test') {
+      // eslint-disable-next-line no-console
+      console.warn(`[channels] FAKE_PROVIDERS=1: using test values for ${filled.join(', ')}`);
+    }
+  }
   cached = {
     ...e,
     PUBLIC_URL: e.PUBLIC_URL.replace(/\/+$/, ''),
