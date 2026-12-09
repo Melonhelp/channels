@@ -108,6 +108,9 @@ services:
       DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-8}
       # Días que se conservan payloads, `raw` y salientes.
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      # Telemetría anónima (docs/TELEMETRY.md). 0 la apaga.
+      CHANNELS_TELEMETRY: ${CHANNELS_TELEMETRY:-1}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -156,6 +159,8 @@ services:
       FAKE_PROVIDERS: ${FAKE_PROVIDERS:-0}
       DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-8}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      CHANNELS_TELEMETRY: ${CHANNELS_TELEMETRY:-1}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-}
     depends_on:
       mysql:
         condition: service_healthy

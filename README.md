@@ -188,6 +188,7 @@ More: **[docs/INSTAGRAM_API.md](./docs/INSTAGRAM_API.md)**
 | [INTEGRATION](./docs/INTEGRATION.md) | Webhook envelope, signatures, event catalog, idempotency, windows, media, replay. |
 | [SELF_HOSTING](./docs/SELF_HOSTING.md) | Compose, env vars, what to bring per provider, backups, upgrades. |
 | [CONTRACT](./docs/CONTRACT.md) | The authoritative v1 wire contract. |
+| [TELEMETRY](./docs/TELEMETRY.md) | The anonymous daily report, what it contains and how to turn it off (`CHANNELS_TELEMETRY=0`). |
 | [SKILL.md](./SKILL.md) · [llms.txt](./llms.txt) | For coding agents. |
 
 ## Contributing
