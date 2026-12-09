@@ -1,35 +1,30 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
+import { ACCOUNTS_URL, APP_PUBLIC_URL, AUTH_MODE, safeReturnPath } from "@/lib/auth-config";
 import { getLocale } from "@/lib/i18n-server";
 import { t } from "@/lib/i18n";
+import { LoginForm } from "./login-form";
 
 /**
- * Landing pública de login (/login). Reemplaza el rebote
- * directo al SSO por una pantalla con marca + un botón que lleva al login de la
- * suite. Es PÚBLICA (excluida del gate en middleware.ts).
+ * Public login page (/login, excluded from the gate in middleware.ts).
+ * AUTH_MODE=password shows an email and password form; sso shows a button
+ * into your identity provider; dev has nothing to log into.
  */
-
-const ACCOUNTS_URL =
-  process.env.NEXT_PUBLIC_ACCOUNTS_URL ?? "https://accounts.melonhelp.com";
-const APP_URL =
-  process.env.APP_PUBLIC_URL ??
-  process.env.NEXT_PUBLIC_APP_URL ??
-  "http://localhost:3200";
-
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ return_to?: string }>;
 }) {
+  if (AUTH_MODE === "dev") redirect("/");
   const session = await getSession();
   if (session) redirect("/");
 
   const locale = await getLocale();
-
-  // Solo se acepta un return_to dentro de este app (evita open-redirect).
   const { return_to } = await searchParams;
-  const base = APP_URL.replace(/\/$/, "");
+
+  // sso: only a return_to inside this app is accepted (avoids an open redirect).
+  const base = (APP_PUBLIC_URL || "http://localhost:3200").replace(/\/$/, "");
   const dest = return_to && return_to.startsWith(base) ? return_to : `${base}/`;
   const signInHref = `${ACCOUNTS_URL.replace(/\/$/, "")}/login?return_to=${encodeURIComponent(dest)}`;
 
@@ -56,25 +51,35 @@ export default async function LoginPage({
           Melonhelp <span className="text-melon-active">Channels</span>
         </h1>
         <p className="mt-2 text-[15px] leading-[1.6] text-[#6e6e6e]">
-          {t(
-            locale,
-            "Consola de operador de los canales de mensajería. Iniciá sesión con tu cuenta de la suite Melonhelp.",
-            "Operator console for the messaging channels. Sign in with your Melonhelp suite account.",
-          )}
+          {AUTH_MODE === "password"
+            ? t(
+                locale,
+                "Consola de operador de los canales de mensajería.",
+                "Operator console for the messaging channels.",
+              )
+            : t(
+                locale,
+                "Consola de operador de los canales de mensajería. Inicia sesión con tu cuenta.",
+                "Operator console for the messaging channels. Sign in with your account.",
+              )}
         </p>
 
-        <a
-          href={signInHref}
-          className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-melon font-display text-[14px] font-semibold text-rind transition hover:-translate-y-px hover:bg-melon-hover"
-        >
-          {t(locale, "Iniciar sesión", "Sign in")}
-        </a>
+        {AUTH_MODE === "password" ? (
+          <LoginForm returnTo={safeReturnPath(return_to)} />
+        ) : (
+          <a
+            href={signInHref}
+            className="mt-7 inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-melon font-display text-[14px] font-semibold text-rind transition hover:-translate-y-px hover:bg-melon-hover"
+          >
+            {t(locale, "Iniciar sesión", "Sign in")}
+          </a>
+        )}
 
         <p className="mt-4 text-[12.5px] text-[#89879f]">
           {t(
             locale,
-            "Solo para el equipo de plataforma",
-            "Platform team only",
+            "Solo para administradores",
+            "Administrators only",
           )}
         </p>
       </div>

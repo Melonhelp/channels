@@ -19,7 +19,7 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "Melonhelp Channels",
   description:
-    "Consola de operador de los canales de mensajería de la suite Melonhelp.",
+    "Consola de operador de Melonhelp Channels, el gateway open source de canales de mensajería.",
 };
 
 export default async function RootLayout({

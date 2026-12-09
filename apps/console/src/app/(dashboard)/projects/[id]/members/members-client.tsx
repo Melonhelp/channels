@@ -124,8 +124,8 @@ export function MembersManager({
         <p className="text-sm text-muted-foreground">
           {t(
             locale,
-            "Quién entra a este proyecto desde la consola. La identidad la da el SSO de Melonhelp.",
-            "Who can open this project in the console. Identity comes from Melonhelp SSO.",
+            "Quién entra a este proyecto desde la consola. Se identifican por su email de login.",
+            "Who can open this project in the console. People are matched by their login email.",
           )}
         </p>
         <Dialog open={open} onOpenChange={setOpen}>

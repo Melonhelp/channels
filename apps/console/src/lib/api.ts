@@ -5,8 +5,8 @@
  * no-200) para que las pantallas rendericen igual con estado vacío. Server-only:
  * se llama desde server components y server actions (fetch por request).
  *
- * Auth: se reenvía la cookie de sesión de la suite (`mh_session`) como Bearer.
- * En dev la api corre con DEV_AUTH=1 y no exige nada.
+ * Auth: se reenvía la cookie de sesión de la consola como Bearer.
+ * Con AUTH_MODE=dev la api no exige nada.
  */
 import { getSessionToken } from "./session";
 import type {

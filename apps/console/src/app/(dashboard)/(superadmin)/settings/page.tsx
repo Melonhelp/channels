@@ -44,14 +44,19 @@ const ENV_DOCS: { key: string; es: string; en: string }[] = [
     en: "Public URL of channels/api: the webhook URLs pasted into each provider are built from it.",
   },
   {
-    key: "PLATFORM_ADMIN_EMAILS",
-    es: "Emails con acceso a esta consola (GET /admin/access). Separados por coma.",
-    en: "Emails allowed into this console (GET /admin/access). Comma-separated.",
+    key: "AUTH_MODE",
+    es: "Login de esta consola: dev (sin login, nunca en producción), password (ADMIN_EMAIL y ADMIN_PASSWORD) o sso (tu proveedor de identidad).",
+    en: "Login for this console: dev (no login, never in production), password (ADMIN_EMAIL and ADMIN_PASSWORD) or sso (your identity provider).",
   },
   {
-    key: "DEV_AUTH",
-    es: "En 1 la api no exige sesión (desarrollo local). En producción debe estar apagado.",
-    en: "When 1 the api requires no session (local development). Must be off in production.",
+    key: "SESSION_SECRET",
+    es: "Firma las sesiones en modo password. La api y la consola usan el mismo valor.",
+    en: "Signs sessions in password mode. The api and the console share the same value.",
+  },
+  {
+    key: "PLATFORM_ADMIN_EMAILS",
+    es: "Emails con acceso a esta consola (GET /admin/access), además de ADMIN_EMAIL. Separados por coma.",
+    en: "Emails allowed into this console (GET /admin/access), besides ADMIN_EMAIL. Comma-separated.",
   },
 ];
 

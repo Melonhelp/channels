@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LogoutItem } from "@/components/layout/logout-item";
-import { getSession, accountsUrl, appUrl } from "@/lib/session";
+import { getSession, accountsUrl, appUrl, authMode } from "@/lib/session";
 import { api } from "@/lib/api";
 import { getLocale } from "@/lib/i18n-server";
 import { t } from "@/lib/i18n";
@@ -34,13 +34,16 @@ export async function Topbar({
     api.access(),
   ]);
   const label = session ? initials(session.name) : null;
-  // Logout → accounts limpia la cookie y vuelve al login de accounts, con un
-  // return_to anidado de vuelta acá.
+  // password: our own /logout clears the cookie. sso: the identity provider
+  // clears it and comes back to its login with a return_to to this app.
   const back = appUrl();
   const loginUrl = back
     ? `${accountsUrl()}/login?return_to=${encodeURIComponent(back)}`
     : `${accountsUrl()}/login`;
-  const logoutHref = `${accountsUrl()}/auth/logout?return_to=${encodeURIComponent(loginUrl)}`;
+  const logoutHref =
+    authMode() === "sso"
+      ? `${accountsUrl()}/auth/logout?return_to=${encodeURIComponent(loginUrl)}`
+      : "/logout";
 
   return (
     <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-border bg-card/80 px-4 backdrop-blur sm:px-6">
