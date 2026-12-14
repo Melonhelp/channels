@@ -77,8 +77,24 @@ function sqliteSchema(): string {
     );
 }
 
+/**
+ * El gateway importa enums y `Prisma` desde `@prisma/client` aunque use el
+ * cliente de SQLite, así que el cliente por defecto también tiene que existir.
+ * En un clon recién instalado nadie corrió `prisma generate` todavía.
+ */
+function ensureDefaultClient(databaseUrl: string): void {
+  const clientPkg = path.dirname(require.resolve('@prisma/client/package.json', { paths: [GW_DIR] }));
+  try {
+    require.resolve('.prisma/client/default', { paths: [clientPkg] });
+  } catch {
+    step('generating the Prisma client (first run only)');
+    prismaCli(['generate', '--schema', SCHEMA_SRC], databaseUrl);
+  }
+}
+
 function prepareDatabase(databaseUrl: string): void {
   fs.mkdirSync(DEMO_DIR, { recursive: true });
+  ensureDefaultClient(databaseUrl);
   const schema = sqliteSchema();
   const hash = createHash('sha256').update(schema).digest('hex');
   const clientDir = path.join(GW_DIR, 'node_modules', '.channels-sqlite-client');
