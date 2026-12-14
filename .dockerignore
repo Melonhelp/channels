@@ -1,0 +1,14 @@
+# The Dockerfiles in apps/* build from the repo root (pnpm workspace).
+**/node_modules
+**/.next
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/.turbo
+**/*.tsbuildinfo
+apps/gateway/.demo
+sdks/python
+.git
+.github

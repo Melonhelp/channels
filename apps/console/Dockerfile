@@ -1,31 +1,39 @@
 # syntax=docker/dockerfile:1.7
-# channels/app — consola superadmin de Melonhelp Channels (Next.js standalone).
-# Los server components leen API_INTERNAL_URL en runtime, así que no se hornea
-# ninguna URL de API en el bundle del cliente.
+# Console: Next.js standalone. Server components read API_INTERNAL_URL at
+# runtime, so no API URL is baked into the client bundle.
+#
+# Build from the repo root, it is a pnpm workspace:
+#   docker build -f apps/console/Dockerfile .
 
-FROM node:20-alpine AS deps
-WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm ci
+FROM node:24-alpine AS base
+RUN apk add --no-cache libc6-compat \
+  && corepack enable \
+  && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /repo
 
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm fetch
+
+FROM deps AS build
 COPY . .
-RUN npm run build
+RUN pnpm install --offline --frozen-lockfile --filter @melonhelp/channels-console
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter @melonhelp/channels-console build
 
-FROM node:20-alpine AS runtime
+# In a workspace, Next writes the standalone server under apps/console/ inside
+# .next/standalone, next to the node_modules it traced.
+FROM node:24-alpine AS runtime
 WORKDIR /app
-ENV NODE_ENV=production
-# Next standalone bindea a $HOSTNAME — docker lo setea al id del contenedor, lo
-# que rompe el port mapping. Bindeamos todas las interfaces explícitamente.
-ENV HOSTNAME=0.0.0.0
-ENV PORT=3000
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
+    PORT=3000
 RUN addgroup -S app && adduser -S app -G app
-COPY --from=build --chown=app:app /app/.next/standalone ./
-COPY --from=build --chown=app:app /app/.next/static ./.next/static
-COPY --from=build --chown=app:app /app/public ./public
+COPY --from=build --chown=app:app /repo/apps/console/.next/standalone ./
+COPY --from=build --chown=app:app /repo/apps/console/.next/static ./apps/console/.next/static
+COPY --from=build --chown=app:app /repo/apps/console/public ./apps/console/public
 USER app
-# Dentro del contenedor escucha en 3000; el compose publica 3200:3000.
+# Listens on 3000 inside the container; docker-compose.yml publishes 3200.
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "apps/console/server.js"]
