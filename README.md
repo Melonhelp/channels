@@ -69,7 +69,7 @@ webhook receives next to it. Then it keeps running with an API key you can `curl
 
 ```bash
 git clone https://github.com/melonhelp/channels && cd channels
-cp .env.example .env                     # then: openssl rand -hex 32 > TOKEN_ENCRYPTION_KEY
+cp .env.example .env                     # then set TOKEN_ENCRYPTION_KEY in .env to: openssl rand -hex 32
 docker compose up -d                     # gateway :4200, console :3200, MySQL, Redis
 
 docker compose exec api npm run db:seed  # prints CHANNELS_API_KEY + CHANNELS_WEBHOOK_SECRET
